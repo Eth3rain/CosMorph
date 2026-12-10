@@ -15,6 +15,7 @@ import com.eth3rain.customtailoring.domain.FlowRole
 import com.eth3rain.customtailoring.domain.FlowStage
 import com.eth3rain.customtailoring.domain.TailoringGateway
 import com.eth3rain.customtailoring.util.Urls
+import com.eth3rain.customtailoring.util.streamDeltaText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -27,9 +28,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -95,10 +93,7 @@ class OpenAiTailoringGateway(
         val listener = object : EventSourceListener() {
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                 if (data == "[DONE]") return
-                val delta = runCatching {
-                    json.parseToJsonElement(data).jsonObject["choices"]?.jsonArray?.first()?.jsonObject
-                        ?.get("delta")?.jsonObject?.get("content")?.jsonPrimitive?.content
-                }.getOrNull()
+                val delta = streamDeltaText(json, data)
                 if (!delta.isNullOrEmpty()) {
                     received.append(delta)
                     emitVisible()

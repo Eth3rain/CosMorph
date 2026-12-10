@@ -8,6 +8,7 @@ import com.eth3rain.customtailoring.domain.AgentGateway
 import com.eth3rain.customtailoring.domain.AgentRequest
 import com.eth3rain.customtailoring.domain.EngineKind
 import com.eth3rain.customtailoring.util.Urls
+import com.eth3rain.customtailoring.util.streamDeltaText
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -15,9 +16,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -86,10 +84,7 @@ class OpenAiAgentGateway(
         val listener = object : EventSourceListener() {
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                 if (data == "[DONE]") return
-                val delta = runCatching {
-                    json.parseToJsonElement(data).jsonObject["choices"]?.jsonArray?.first()?.jsonObject
-                        ?.get("delta")?.jsonObject?.get("content")?.jsonPrimitive?.content
-                }.getOrNull()
+                val delta = streamDeltaText(json, data)
                 if (!delta.isNullOrEmpty()) {
                     received.append(delta)
                     emitVisible()
