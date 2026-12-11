@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,9 +31,9 @@ import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.PatternResult
 import com.eth3rain.customtailoring.util.Formats
 
-/** 顶级页面的标题区。 */
+/** 底部标签页的标题区：大标题加一行副标题，没有返回键。 */
 @Composable
-fun ScreenTitle(
+fun TabTitle(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
@@ -49,6 +50,26 @@ fun ScreenTitle(
             subtitle,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** 二级页面的标题区：带返回键的顶栏，下面一行副标题。 */
+@Composable
+fun ScreenTitle(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    Column(modifier.fillMaxWidth()) {
+        BackTopBar(title = title, onBack = onBack, actions = actions)
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
         )
     }
 }
@@ -116,13 +137,12 @@ fun MeasurementCard(measurements: BodyMeasurements, modifier: Modifier = Modifie
     }
 }
 
-/** 制版结果摘要：引擎、款式、推荐尺码、规格表。页面上已经显示过引擎时把 [showEngine] 关掉。 */
+/** 制版结果摘要：款式、推荐尺码、规格表。 */
 @Composable
 fun PatternOverviewCard(
     pattern: PatternResult,
     modifier: Modifier = Modifier,
     showSpecTable: Boolean = true,
-    showEngine: Boolean = true,
 ) {
     val spec = pattern.spec
     Card(
@@ -131,18 +151,6 @@ fun PatternOverviewCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(16.dp)) {
-            if (showEngine) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    EngineBadge(pattern.engine)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "耗时 ${Formats.duration(pattern.durationMs)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier

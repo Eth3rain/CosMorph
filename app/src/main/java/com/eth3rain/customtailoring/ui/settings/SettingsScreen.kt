@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,6 +35,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,12 +55,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.eth3rain.customtailoring.BuildConfig
 import com.eth3rain.customtailoring.data.local.AppSettings
+import com.eth3rain.customtailoring.data.local.FlowBackend
 import com.eth3rain.customtailoring.data.local.ThemeMode
 import com.eth3rain.customtailoring.data.remote.ConnectionTester
 import com.eth3rain.customtailoring.di.AppContainer
 import com.eth3rain.customtailoring.ui.appViewModel
-import com.eth3rain.customtailoring.ui.components.InferenceModeSelector
 import com.eth3rain.customtailoring.ui.components.ScreenTitle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -112,123 +116,125 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(onBack: () -> Unit) {
     val vm: SettingsViewModel = appViewModel { SettingsViewModel(it) }
     val settings by vm.settings.collectAsStateWithLifecycle()
     val cloudTest by vm.cloudTest.collectAsStateWithLifecycle()
     val agentTest by vm.agentTest.collectAsStateWithLifecycle()
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 96.dp),
-    ) {
-        item { ScreenTitle(title = "设置", subtitle = "推理方式、服务地址与外观") }
+    Column(Modifier.fillMaxSize()) {
+        ScreenTitle(title = "设置", subtitle = "量体服务、使用向导与外观", onBack = onBack)
 
-        item { SettingsSection("外观") }
-        item {
-            SettingRow(
-                title = "主题",
-                subtitle = "深色模式更适合夜间使用",
-                trailing = {
-                    ThemeModeSelector(
-                        mode = settings.themeMode,
-                        onChange = { mode -> vm.update { it.copy(themeMode = mode) } },
-                    )
-                },
-            )
-        }
-        item {
-            SettingSwitch(
-                title = "跟随壁纸取色",
-                subtitle = "Android 12 及以上可用，关闭后使用品牌配色",
-                checked = settings.dynamicColor,
-                onCheckedChange = { value -> vm.update { it.copy(dynamicColor = value) } },
-            )
-        }
-
-        item { SettingsSection("推理") }
-        item {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                Text("默认推理方式", style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(8.dp))
-                InferenceModeSelector(
-                    mode = settings.inferenceMode,
-                    onModeChange = { mode -> vm.update { it.copy(inferenceMode = mode) } },
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            item { SettingsSection("外观") }
+            item {
+                SettingRow(
+                    title = "主题",
+                    subtitle = "深色模式更适合夜间使用",
+                    trailing = {
+                        ThemeModeSelector(
+                            mode = settings.themeMode,
+                            onChange = { mode -> vm.update { it.copy(themeMode = mode) } },
+                        )
+                    },
                 )
             }
-        }
-        item {
-            SettingSwitch(
-                title = "演示模式",
-                subtitle = "本地模型未下载、云端也未配置时，用演示数据走通全部流程",
-                checked = settings.demoMode,
-                onCheckedChange = { value -> vm.update { it.copy(demoMode = value) } },
-            )
-        }
-        item {
-            SettingField(
-                value = settings.cloudBaseUrl,
-                onValueChange = { value -> vm.update { it.copy(cloudBaseUrl = value) } },
-                label = "云端服务地址",
-                placeholder = "https://api.example.com",
-                trailing = {
-                    TextButton(onClick = vm::testCloud, enabled = cloudTest != TestState.Running) { Text("测试") }
-                },
-            )
-        }
-        item { TestResult(cloudTest, Modifier.padding(horizontal = 20.dp)) }
-        item {
-            SettingField(
-                value = settings.modelRegistryUrl,
-                onValueChange = { value -> vm.update { it.copy(modelRegistryUrl = value) } },
-                label = "模型清单地址（可选）",
-                placeholder = "https://api.example.com/models.json",
-                supportingText = "留空时使用应用内置的模型清单",
-            )
-        }
-
-        item { SettingsSection("AI 助手") }
-        item {
-            SettingField(
-                value = settings.agentBaseUrl,
-                onValueChange = { value -> vm.update { it.copy(agentBaseUrl = value) } },
-                label = "助手服务地址（OpenAI 兼容）",
-                placeholder = "https://api.example.com/v1",
-            )
-        }
-        item {
-            ApiKeyField(
-                value = settings.agentApiKey,
-                onValueChange = { value -> vm.update { it.copy(agentApiKey = value) } },
-                label = "API Key",
-                placeholder = "sk-…",
-            )
-        }
-        item {
-            SettingField(
-                value = settings.agentModel,
-                onValueChange = { value -> vm.update { it.copy(agentModel = value) } },
-                label = "模型名",
-                placeholder = "由你的 Agent 服务决定",
-                keyboardType = KeyboardType.Text,
-                trailing = {
-                    TextButton(onClick = vm::testAgent, enabled = agentTest != TestState.Running) { Text("测试") }
-                },
-            )
-        }
-        item { TestResult(agentTest, Modifier.padding(horizontal = 20.dp)) }
-
-        item { SettingsSection("关于") }
-        item {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                Text("量体成衣 0.1.0", style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "隐私说明：使用本地模型时，照片不会离开手机；使用云端模型或 AI 助手时，" +
-                        "照片和身体数据会发送到你自己在上面配置的服务器。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            item {
+                SettingSwitch(
+                    title = "跟随壁纸取色",
+                    subtitle = "Android 12 及以上可用，关闭后使用品牌配色",
+                    checked = settings.dynamicColor,
+                    onCheckedChange = { value -> vm.update { it.copy(dynamicColor = value) } },
                 )
+            }
+
+            item { SettingsSection("量体服务") }
+            item {
+                SettingChoice(
+                    title = "后端类型",
+                    subtitle = "量体、制版、试穿的对话由谁来回答",
+                    selected = settings.flowBackend,
+                    onSelect = { backend -> vm.update { it.copy(flowBackend = backend) } },
+                )
+            }
+            if (settings.flowBackend == FlowBackend.FIXED) {
+                item {
+                    SettingNote(
+                        "固定流程不联网，也不用填服务地址。对话里的量体数据、版型和试穿图都来自内置的后端样例" +
+                            "（后端一次真实的男西装任务），不随输入变化，也不能在对话里修改。",
+                    )
+                }
+            }
+            item {
+                SettingSwitch(
+                    title = "演示模式",
+                    subtitle = "未填写量体服务地址时，用演示数据走通全部流程",
+                    checked = settings.demoMode,
+                    onCheckedChange = { value -> vm.update { it.copy(demoMode = value) } },
+                )
+            }
+            item {
+                SettingField(
+                    value = settings.cloudBaseUrl,
+                    onValueChange = { value -> vm.update { it.copy(cloudBaseUrl = value) } },
+                    label = "量体服务地址",
+                    placeholder = "https://api.example.com",
+                    trailing = {
+                        TextButton(onClick = vm::testCloud, enabled = cloudTest != TestState.Running) { Text("测试") }
+                    },
+                )
+            }
+            item { TestResult(cloudTest, Modifier.padding(horizontal = 20.dp)) }
+
+            item { SettingsSection("使用向导") }
+            item {
+                SettingField(
+                    value = settings.agentBaseUrl,
+                    onValueChange = { value -> vm.update { it.copy(agentBaseUrl = value) } },
+                    label = "向导服务地址（OpenAI 兼容）",
+                    placeholder = "https://api.example.com/v1",
+                )
+            }
+            item {
+                ApiKeyField(
+                    value = settings.agentApiKey,
+                    onValueChange = { value -> vm.update { it.copy(agentApiKey = value) } },
+                    label = "API Key",
+                    placeholder = "sk-…",
+                )
+            }
+            item {
+                SettingField(
+                    value = settings.agentModel,
+                    onValueChange = { value -> vm.update { it.copy(agentModel = value) } },
+                    label = "模型名",
+                    placeholder = "由你的向导服务决定",
+                    keyboardType = KeyboardType.Text,
+                    trailing = {
+                        TextButton(onClick = vm::testAgent, enabled = agentTest != TestState.Running) { Text("测试") }
+                    },
+                )
+            }
+            item { TestResult(agentTest, Modifier.padding(horizontal = 20.dp)) }
+
+            item { SettingsSection("关于") }
+            item {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    Text("量体成衣 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "隐私说明：量体和制版由云端大模型完成，照片和身体数据会发送到上面配置的量体服务；" +
+                            "和向导对话时，内容会发送到你自己配置的向导服务器。" +
+                            "后端类型选「固定流程」时，量体制衣的对话不联网，照片和身体数据不会发送出去。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -296,6 +302,47 @@ private fun ThemeModeSelector(mode: ThemeMode, onChange: (ThemeMode) -> Unit) {
             )
         }
     }
+}
+
+/** 几个选项里选一个的分段按钮，占满一行，放在标题和说明的下面（选项的名字比较长，放在右边放不下）。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingChoice(title: String, subtitle: String, selected: FlowBackend, onSelect: (FlowBackend) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            FlowBackend.entries.forEachIndexed { index, item ->
+                SegmentedButton(
+                    selected = item == selected,
+                    onClick = { onSelect(item) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = FlowBackend.entries.size),
+                    label = { Text(item.label, maxLines = 1) },
+                )
+            }
+        }
+    }
+}
+
+/** 一段补充说明，跟在它解释的那个设置项后面。 */
+@Composable
+private fun SettingNote(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+    )
 }
 
 /**

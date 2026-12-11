@@ -11,8 +11,9 @@ import com.eth3rain.customtailoring.domain.AgentMessage
 import com.eth3rain.customtailoring.domain.AgentRequest
 import com.eth3rain.customtailoring.domain.EngineAction
 import com.eth3rain.customtailoring.domain.EngineKind
-import com.eth3rain.customtailoring.domain.InferenceMode
+import com.eth3rain.customtailoring.domain.FlowStage
 import com.eth3rain.customtailoring.agent.AgentRouter
+import com.eth3rain.customtailoring.ui.navigation.Routes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,9 +40,9 @@ data class AgentUiState(
     val messages: List<ChatMessage> = emptyList(),
     val input: String = "",
     val busy: Boolean = false,
-    /** 这次对话用的引擎。 */
+    /** 这次对话用的是演示实现还是云端服务。 */
     val gatewayKind: EngineKind? = null,
-    /** 没有配置真实 Agent，正在用演示助手。 */
+    /** 没有配置真实的大模型，正在用演示向导。 */
     val usedDemo: Boolean = false,
     val unavailableReason: String? = null,
     val unavailableAction: EngineAction? = null,
@@ -50,7 +51,7 @@ data class AgentUiState(
 /** 按当前状态给出的快捷提问。 */
 fun suggestionsFor(state: AgentUiState): List<String> = listOf(
     "怎么拍出合格的照片？",
-    "本地模型和云端模型怎么选？",
+    "照片和数据会保存在哪里？",
     if (state.usedDemo) "演示模式是什么意思？" else "量体结果准不准？",
     "带我去做下一步",
 )
@@ -141,36 +142,27 @@ class AgentViewModel(private val container: AppContainer) : ViewModel() {
         val latest = container.records.latest()
         val summary = when {
             latest == null -> "还没有任何记录"
-            latest.hasPattern -> "最近一条记录已完成量体和制版（${latest.pattern?.spec?.category?.label}），可以去三维试穿"
-            latest.hasMeasurements -> "最近一条记录已量体，还没有制版"
-            else -> "最近一条记录还没有量体"
+            latest.flow?.stage == FlowStage.DONE -> "最近一条记录已经完成量体、制版和三维试穿"
+            latest.flow != null -> "最近一条记录的对话停在「${latest.flow.stage.label}」这一步，可以接着聊"
+            latest.photoPaths.isNotEmpty() -> "最近一条记录选好了照片，还没有开始对话"
+            else -> "最近一条记录还没有照片"
         }
         return AgentContext(
             currentRoute = "agent",
-            inferenceMode = settings.inferenceMode,
             demoMode = settings.demoMode,
             recordSummary = summary,
         )
     }
 
-    fun setMode(target: String) {
-        val mode = if (target.equals("cloud", ignoreCase = true)) InferenceMode.CLOUD else InferenceMode.LOCAL
-        viewModelScope.launch { container.settings.update { it.copy(inferenceMode = mode) } }
-    }
-
-    /** 「继续上次的」该去哪：有制版结果去试穿，有量体结果去制版，否则从头量体。 */
+    /** 「继续上次的」该去哪：有对话就接着聊，只有照片就先做照片检查，否则从头开始。 */
     suspend fun continueRoute(): String {
-        val latest = container.records.latest() ?: return "measure"
+        val latest = container.records.latest() ?: return Routes.measure()
         return when {
-            latest.hasPattern -> "tryon/${latest.id}"
-            latest.hasMeasurements -> "pattern/${latest.id}"
-            else -> "measure?recordId=${latest.id}"
+            latest.flow != null -> Routes.flow(latest.id)
+            latest.photoPaths.isNotEmpty() -> Routes.measure(latest.id)
+            else -> Routes.measure()
         }
     }
 
-    fun isKnownNavigateTarget(target: String): Boolean = target in NAVIGATE_TARGETS
-
-    private companion object {
-        val NAVIGATE_TARGETS = setOf("home", "measure", "records", "models", "settings")
-    }
+    fun isKnownNavigateTarget(target: String): Boolean = Routes.fromGuide(target) != null
 }

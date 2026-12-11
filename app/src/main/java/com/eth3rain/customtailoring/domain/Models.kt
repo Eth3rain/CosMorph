@@ -58,6 +58,9 @@ enum class Sex(val label: String) {
     UNSPECIFIED("不指定"),
 }
 
+/** 一次量体最多用几张照片。 */
+const val MAX_MEASURE_PHOTOS = 6
+
 /** 用户填写的辅助信息，可选，用于提高量体精度。 */
 @Serializable
 data class MeasurementHints(
@@ -67,15 +70,16 @@ data class MeasurementHints(
     val sex: Sex = Sex.UNSPECIFIED,
 )
 
+/** [lengthLabel] 是长度在成品规格表和对话里的叫法。 */
 @Serializable
-enum class GarmentCategory(val label: String, val lowerBody: Boolean = false) {
+enum class GarmentCategory(val label: String, val lowerBody: Boolean = false, val lengthLabel: String = "衣长") {
     SHIRT("衬衫"),
     BLOUSE("上衣"),
     JACKET("西装外套"),
     COAT("大衣"),
     DRESS("连衣裙"),
-    TROUSER("裤装", lowerBody = true),
-    SKIRT("半身裙", lowerBody = true),
+    TROUSER("裤装", lowerBody = true, lengthLabel = "裤长"),
+    SKIRT("半身裙", lowerBody = true, lengthLabel = "裙长"),
 }
 
 @Serializable
@@ -106,16 +110,41 @@ enum class Fabric(val label: String, val drape: Double, val weight: Double) {
     BLEND("混纺", 0.50, 0.50),
 }
 
+/** 款式是怎么定下来的。 */
 @Serializable
 enum class PatternSource(val label: String) {
+    /** 旧版本的做法，现在不再提供，只为读出以前存的记录而保留。 */
     AI_DESIGN("AI 自主设计"),
-    REFERENCE("参考款式示例"),
+    /** 用户发来一张参考图，由大模型分析图片里的衣物数据。 */
+    REFERENCE("参考款式样例"),
+    /** 用户自己在手机上勾勒了大致的线条。 */
+    SKETCH("自行勾勒"),
+    /** 用户在对话里用文字说明要求。 */
+    TEXT("文字要求"),
 }
 
-/** 用户对一件衣服的描述，是制版引擎的输入。 */
+/** 袖子的长短。 */
+@Serializable
+enum class SleeveType(val label: String) {
+    LONG("长袖"),
+    SHORT("短袖"),
+    SLEEVELESS("无袖"),
+}
+
+/** 领子的样式。 */
+@Serializable
+enum class CollarType(val label: String) {
+    TURNDOWN("翻领"),
+    STAND("立领"),
+    ROUND("圆领"),
+    VNECK("V 领"),
+    NONE("无领"),
+}
+
+/** 一件衣服的品类、风格、面料等，是制版的输入。 */
 @Serializable
 data class PatternSpec(
-    val source: PatternSource = PatternSource.AI_DESIGN,
+    val source: PatternSource = PatternSource.TEXT,
     val category: GarmentCategory = GarmentCategory.SHIRT,
     val style: Style = Style.CASUAL,
     val fabric: Fabric = Fabric.COTTON,
@@ -123,7 +152,7 @@ data class PatternSpec(
     /** ARGB 颜色，Long 以免 32 位溢出。 */
     val colorArgb: Long = 0xFF2F5D8A,
     val description: String = "",
-    /** 款式参考图的应用内路径。 */
+    /** 款式参考图或勾勒图的应用内路径，由应用记下。 */
     val referencePhotoPaths: List<String> = emptyList(),
 )
 
@@ -138,37 +167,21 @@ data class PatternResult(
     val sizeSpec: List<SizeSpecItem> = emptyList(),
     val suggestedSize: String = "",
     val notes: List<String> = emptyList(),
-    /** 版型预览图路径（引擎输出或本地生成）。 */
+    /** 旧版本的版型预览图路径，只为读出以前存的记录而保留。 */
     val previewImagePath: String? = null,
     /** 服装三维模型（GLB）路径，后端提供时才有。 */
     val garmentModelPath: String? = null,
-    val engine: EngineKind = EngineKind.DEMO,
-    val durationMs: Long = 0,
 )
 
-/** 用户选择的推理方式。 */
-@Serializable
-enum class InferenceMode(val label: String) {
-    LOCAL("本地模型"),
-    CLOUD("云端模型"),
-}
-
-/** 实际执行推理的引擎。前端条件不满足时会回落到演示引擎。 */
+/** 结果是谁算出来的：云端的大模型，没有接服务时的演示实现，还是内置的后端样例（固定流程）。 */
 @Serializable
 enum class EngineKind(val label: String) {
-    LOCAL("本地"),
     CLOUD("云端"),
     DEMO("演示"),
+    SAMPLE("后端样例"),
 }
 
-/** 引擎执行的阶段进度。fraction 取 0~1，-1 表示不确定。 */
-data class StageProgress(
-    val stage: String,
-    val fraction: Float = -1f,
-    val detail: String? = null,
-)
-
-/** 一次完整或进行中的「量体 → 制版」会话。 */
+/** 一次量体制版的会话：照片、对话里得出的量体和制版结果。 */
 @Serializable
 data class TailoringRecord(
     val id: String,
@@ -179,6 +192,10 @@ data class TailoringRecord(
     val hints: MeasurementHints = MeasurementHints(),
     val measurements: BodyMeasurements? = null,
     val pattern: PatternResult? = null,
+    /** 对话流程的状态。旧记录和只拍了照片的记录没有这一项。 */
+    val flow: FlowState? = null,
+    /** 对话里有演示实现给出的量体或制版数据（没接量体服务时应用自己演示了流程）。导出的文件里要标明，免得被当成真实的结果。 */
+    val demoData: Boolean = false,
 ) {
     val hasMeasurements: Boolean get() = measurements?.isEmpty == false
     val hasPattern: Boolean get() = pattern != null
