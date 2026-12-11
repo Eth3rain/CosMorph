@@ -3,6 +3,7 @@ package com.eth3rain.customtailoring.render
 import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.CollarType
 import com.eth3rain.customtailoring.domain.Fit
+import com.eth3rain.customtailoring.domain.FlowArtifacts
 import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.GarmentCategory
 import com.eth3rain.customtailoring.domain.Sex
@@ -35,12 +36,12 @@ data class DraftDot(val center: DraftPoint, val radius: Double = 0.8)
 
 /**
  * 展开图上的一个裁片。[outline] 是净样轮廓（不含缝份）的闭合折线，单位厘米。
- * 它是按量体数据和制版数据画的基础版型示意，不是可以直接下料的裁剪图。
+ * App 自己画的基础版型是示意，不是可以直接下料的裁剪图；后端给的裁片见 [PatternDrafts.fromPanels]。
  */
 data class DraftPiece(
     val name: String,
-    /** 一共要裁几片。 */
-    val count: Int,
+    /** 一共要裁几片；来源没有说明时不标。 */
+    val count: Int?,
     val outline: List<DraftPoint>,
     val marks: List<DraftLine> = emptyList(),
     val dots: List<DraftDot> = emptyList(),
@@ -55,15 +56,19 @@ data class DraftPiece(
     /** 外接框的左上角。 */
     val origin: DraftPoint = DraftPoint(outline.minOf { it.x }, outline.minOf { it.y })
 
-    /** 裁片下面的一行字：「后片 ×2 · 衣长 72」。 */
-    val label: String = "$name ×$count" + if (note.isBlank()) "" else " · $note"
+    /** 裁片下面的一行字：「后片 ×2 · 衣长 72」；不标片数时是「后片 · 衣长 72」。 */
+    val label: String = name + (count?.let { " ×$it" } ?: "") + if (note.isBlank()) "" else " · $note"
 }
 
-/** 一件衣服的全部裁片。 */
+/**
+ * 一件衣服的全部裁片。
+ * [seamCm] 是轮廓外面画的缝份宽度；来源没有给缝份时为 null，不画缝份线。
+ */
 data class PatternDraft(
     /** 纸上左上角的标题，例如「衬衫 · 基础版型」。 */
     val title: String,
     val pieces: List<DraftPiece>,
+    val seamCm: Double? = PatternDrafts.SEAM_CM,
 )
 
 /**
@@ -101,10 +106,28 @@ object PatternDrafts {
     private const val CHAR_CM = 3.9
 
     fun build(pattern: FlowPattern, measurements: BodyMeasurements, sex: Sex): PatternDraft {
+        // 版型是后端直接给的裁片时按裁片画，不再按量体数据推算
+        pattern.artifacts?.takeIf { it.panels.isNotEmpty() }?.let { return fromPanels(it) }
         val m = GarmentMeasures(pattern, measurements, sex)
         val pieces = if (m.category.lowerBody) lower(m) else upper(m)
         return PatternDraft(title = "${m.category.label} · 基础版型", pieces = pieces)
     }
+
+    /**
+     * 后端给的裁片：轮廓是现成的，这里只是换成展开图用的点。
+     * 后端的结果里没有辅助线、布纹方向、缝份和裁剪片数，这些都不画也不标；裁片照旧由 [layout] 排进纸里。
+     */
+    fun fromPanels(artifacts: FlowArtifacts): PatternDraft = PatternDraft(
+        title = artifacts.title,
+        pieces = artifacts.panels.map { panel ->
+            DraftPiece(
+                name = panel.label.ifBlank { panel.name },
+                count = null,
+                outline = panel.points.map { DraftPoint(it[0], it[1]) },
+            )
+        },
+        seamCm = null,
+    )
 
     /**
      * 把裁片排进一张纸：个高的排在前面，一行一行地放，同一行里按裁片本来的先后从左往右。
@@ -114,7 +137,7 @@ object PatternDrafts {
         if (draft.pieces.isEmpty()) {
             return PatternSheet(marginCm * 2, marginCm * 2 + titleCm, emptyList(), emptyList(), marginCm, titleCm)
         }
-        val pad = SEAM_CM + 0.5
+        val pad = (draft.seamCm ?: SEAM_CM) + 0.5
         val widths = draft.pieces.map { max(it.width + pad * 2, textCm(it.label)) }
         val heights = draft.pieces.map { it.height + pad * 2 + LABEL_CM }
         val tallestFirst = heights.indices.sortedByDescending { heights[it] }

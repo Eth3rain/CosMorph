@@ -77,7 +77,12 @@ object ExportFiles {
             color = PRINT_INK.toArgb()
             textSize = NOTE_CM * scale
         }
-        Canvas(bitmap).drawText(FlowExporter.imageNote(data.demo), sheet.marginCm.toFloat() * scale, sheetHeightPx + noteBandPx * 0.68f, note)
+        Canvas(bitmap).drawText(
+            FlowExporter.imageNote(data.demo, data.sample),
+            sheet.marginCm.toFloat() * scale,
+            sheetHeightPx + noteBandPx * 0.68f,
+            note,
+        )
         return bitmap
     }
 
@@ -121,7 +126,12 @@ object ExportFiles {
 
             canvas.drawText("AI 量体成衣 · 量体制版报告", MARGIN, y, title)
             y += 20f
-            val subtitle = listOfNotNull(data.recordName, Formats.dateTime(data.createdAt), "演示数据".takeIf { data.demo }).joinToString(" · ")
+            val subtitle = listOfNotNull(
+                data.recordName,
+                Formats.dateTime(data.createdAt),
+                "演示数据".takeIf { data.demo },
+                "后端样例数据".takeIf { data.sample },
+            ).joinToString(" · ")
             canvas.drawText(subtitle, MARGIN, y, muted)
             y += 10f
 

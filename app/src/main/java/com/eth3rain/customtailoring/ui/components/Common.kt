@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -99,7 +100,7 @@ fun InfoChip(
     }
 }
 
-/** 标明本次结果由云端服务还是演示实现给出。 */
+/** 标明本次结果由云端服务、演示实现，还是内置的后端样例（固定流程）给出。 */
 @Composable
 fun EngineBadge(kind: EngineKind, modifier: Modifier = Modifier) {
     val (icon, container, content) = when (kind) {
@@ -112,6 +113,11 @@ fun EngineBadge(kind: EngineKind, modifier: Modifier = Modifier) {
             Icons.Outlined.AutoAwesome,
             MaterialTheme.colorScheme.secondaryContainer,
             MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+        EngineKind.SAMPLE -> Triple(
+            Icons.Outlined.Inventory2,
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.onTertiaryContainer,
         )
     }
     InfoChip(

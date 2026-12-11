@@ -52,9 +52,10 @@ fun printDraftPalette(clothArgb: Long): DraftPalette = DraftPalette(
 class PatternDraftPainter(private val draft: PatternDraft, private val sheet: PatternSheet) {
 
     /** 一个裁片画出来要的路径。坐标是裁片在纸上的位置，单位厘米。 */
-    private class PieceArt(piece: DraftPiece, origin: DraftPoint, cellWidth: Double) {
+    private class PieceArt(piece: DraftPiece, origin: DraftPoint, cellWidth: Double, seamCm: Double?) {
         val fill = path(piece.outline, origin, closed = true)
-        val seam = path(offsetOutline(piece.outline, PatternDrafts.SEAM_CM), origin, closed = true)
+        /** 缝份线。来源没有给缝份时为 null，不画。 */
+        val seam = seamCm?.let { path(offsetOutline(piece.outline, it), origin, closed = true) }
         val outline = path(piece.outline, origin, closed = true)
         val solid = path(piece.marks.filter { it.style == DraftLineStyle.SOLID }, origin)
         val dashed = path(piece.marks.filter { it.style == DraftLineStyle.DASH }, origin)
@@ -73,7 +74,7 @@ class PatternDraftPainter(private val draft: PatternDraft, private val sheet: Pa
     }
 
     private val art = draft.pieces.mapIndexed { index, piece ->
-        PieceArt(piece, sheet.origins[index], sheet.cellWidths[index])
+        PieceArt(piece, sheet.origins[index], sheet.cellWidths[index], draft.seamCm)
     }
 
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -125,13 +126,13 @@ class PatternDraftPainter(private val draft: PatternDraft, private val sheet: Pa
             fun sizeCm(minDp: Float, atLeastCm: Float): Float = max(atLeastCm, minDp * boost * density / scale)
             val margin = sheet.marginCm.toFloat()
             drawText(draft.title, margin, margin + 6.2f, sizeCm(14f, 4.6f), palette.ink, Paint.Align.LEFT, medium)
-            val unit = "单位 cm · 缝份 ${Formats.trim(PatternDrafts.SEAM_CM)} cm"
+            val unit = "单位 cm" + (draft.seamCm?.let { " · 缝份 ${Formats.trim(it)} cm" } ?: "")
             drawText(unit, sheet.widthCm.toFloat() - margin, margin + 6.2f, sizeCm(10f, 3.2f), palette.ink, Paint.Align.RIGHT)
 
             val guideStroke = Stroke(0.2f, cap = StrokeCap.Round)
             art.forEach { item ->
                 drawPath(item.fill, palette.cloth)
-                drawPath(item.seam, palette.seam, style = Stroke(0.22f, pathEffect = SEAM_DASH))
+                item.seam?.let { drawPath(it, palette.seam, style = Stroke(0.22f, pathEffect = SEAM_DASH)) }
                 drawPath(item.outline, palette.ink, style = Stroke(0.42f, join = StrokeJoin.Round))
                 drawPath(item.solid, palette.guide, style = guideStroke)
                 drawPath(item.dashed, palette.guide, style = Stroke(0.2f, cap = StrokeCap.Round, pathEffect = MARK_DASH))

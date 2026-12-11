@@ -97,6 +97,7 @@ internal fun draftPalette(clothArgb: Long): DraftPalette {
 
 /**
  * 制版数据卡：款式、展开图、成品规格表，以及对话里提过的调整。
+ * 版型是后端直接给的裁片时（[FlowPattern.artifacts]），展开图画那几片裁片，成品规格表不显示：那是 App 按量体数据推算的，和它对不上。
  * [showWays] 为 true 时在卡片上给出定款式的两种方式（发参考图、自己勾勒），只在制版阶段的最后一条回复上显示。
  * [measurements] 是当前的量体数据，展开图按它来画。
  */
@@ -123,7 +124,7 @@ internal fun PatternCard(
     DataCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("制版数据", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            sourceLabel(spec.source)?.let {
+            sourceLabel(pattern)?.let {
                 InfoChip(
                     it,
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -136,8 +137,8 @@ internal fun PatternCard(
                 }
             }
         }
-        // 定款式的入口只出现在制版阶段的最后一条回复上
-        if (showWays) {
+        // 定款式的入口只出现在制版阶段的最后一条回复上；版型是后端给的时款式改不了，不给入口
+        if (showWays && pattern.artifacts == null) {
             Spacer(Modifier.height(12.dp))
             PatternWays(onPickImage = context.onPickImage, onSketch = context.onSketch)
         }
@@ -184,10 +185,11 @@ internal fun PatternCard(
     }
 }
 
-/** 款式来源里值得标出来的两种；文字要求的和旧记录的「AI 自主设计」不标。 */
-private fun sourceLabel(source: PatternSource): String? = when (source) {
-    PatternSource.REFERENCE -> PatternSource.REFERENCE.label
-    PatternSource.SKETCH -> PatternSource.SKETCH.label
+/** 卡片右上角的标签：版型是后端直接给的标「后端版型」；否则款式来源是参考款式样例或自行勾勒时标出来。旧记录的「AI 自主设计」和纯文字要求不标。 */
+private fun sourceLabel(pattern: FlowPattern): String? = when {
+    pattern.artifacts != null -> "后端版型"
+    pattern.spec.source == PatternSource.REFERENCE -> PatternSource.REFERENCE.label
+    pattern.spec.source == PatternSource.SKETCH -> PatternSource.SKETCH.label
     else -> null
 }
 
@@ -276,10 +278,21 @@ private fun SpecGrid(pattern: FlowPattern) {
     }
 }
 
-/** 一行说清是什么衣服：颜色圆点，后面是品类 · 风格 · 面料 · 版型（模型给了袖型、领型时一并显示）。 */
+/**
+ * 一行说清是什么衣服：颜色圆点，后面是品类 · 风格 · 面料 · 版型（模型给了袖型、领型时一并显示）。
+ * 版型是后端给的时候，风格、面料这些是 App 的默认值，不代表后端的结果，改用后端给出的款式摘要（品类 · 平驳领 · 两粒扣……）。
+ */
 @Composable
 internal fun GarmentHeadline(pattern: FlowPattern, modifier: Modifier = Modifier) {
     val spec = pattern.spec
+    val summary = pattern.artifacts?.designSummary?.takeIf { it.isNotEmpty() }
+    val headline = if (summary != null) {
+        (listOf(spec.category.label) + summary).joinToString(" · ")
+    } else {
+        listOf(spec.category.label, spec.style.label, spec.fabric.label, spec.fit.label)
+            .plus(listOfNotNull(pattern.design.sleeveType?.label, pattern.design.collarType?.label))
+            .joinToString(" · ")
+    }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
@@ -289,9 +302,7 @@ internal fun GarmentHeadline(pattern: FlowPattern, modifier: Modifier = Modifier
         )
         Spacer(Modifier.width(10.dp))
         Text(
-            listOf(spec.category.label, spec.style.label, spec.fabric.label, spec.fit.label)
-                .plus(listOfNotNull(pattern.design.sleeveType?.label, pattern.design.collarType?.label))
-                .joinToString(" · "),
+            headline,
             style = MaterialTheme.typography.titleMedium,
         )
     }
@@ -416,7 +427,9 @@ private fun DraftDialog(draft: PatternDraft, sheet: PatternSheet, colorArgb: Lon
                     )
                 }
                 Text(
-                    "双指或双击缩放 · 虚线为缝份 · 箭头为布纹方向",
+                    // 后端给的裁片没有缝份线和布纹方向，这两句不提
+                    listOfNotNull("双指或双击缩放", "虚线为缝份".takeIf { draft.seamCm != null }, "箭头为布纹方向".takeIf { draft.seamCm != null })
+                        .joinToString(" · "),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),

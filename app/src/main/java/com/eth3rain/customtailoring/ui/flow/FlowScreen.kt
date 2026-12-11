@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eth3rain.customtailoring.data.local.PhotoStore
 import com.eth3rain.customtailoring.domain.BodyMeasurements
+import com.eth3rain.customtailoring.domain.EngineKind
 import com.eth3rain.customtailoring.domain.FlowCard
 import com.eth3rain.customtailoring.domain.FlowMessage
 import com.eth3rain.customtailoring.domain.FlowPattern
@@ -150,7 +151,11 @@ fun FlowScreen(
                         EngineBadge(state.gatewayKind!!)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (state.usedDemo) "当前是内置的演示对话" else "回答由量体服务生成",
+                            when {
+                                state.usedDemo -> "当前是内置的演示对话"
+                                state.gatewayKind == EngineKind.SAMPLE -> "固定流程 · 结果来自内置的后端样例"
+                                else -> "回答由量体服务生成"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -177,7 +182,8 @@ fun FlowScreen(
                     leading = {
                         AttachMenu(
                             enabled = !state.busy,
-                            showSketch = state.stage == FlowStage.PATTERN,
+                            // 勾勒是定款式的一种方式，只在制版阶段显示；版型是后端直接给的时款式改不了，不给这个入口
+                            showSketch = state.stage == FlowStage.PATTERN && state.pattern?.artifacts == null,
                             onPick = onPickImage,
                             onSketch = onSketch,
                             onCapture = {

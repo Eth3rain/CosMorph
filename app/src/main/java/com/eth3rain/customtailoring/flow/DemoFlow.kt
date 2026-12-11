@@ -35,8 +35,11 @@ object DemoFlow {
 
     private const val ADVANCE = "下一步"
 
-    /** [images] 是这一句带了几张图（参考图或勾勒图）。 */
-    fun reply(state: FlowState, text: String, blocked: String? = null, images: Int = 0): Reply {
+    /**
+     * [images] 是这一句带了几张图（参考图或勾勒图）。
+     * [advanceHint] 是资料确认那句的结尾：说完「下一步」之后做什么。演示实现在下一步分析照片；固定流程是向后端提交任务。
+     */
+    fun reply(state: FlowState, text: String, blocked: String? = null, images: Int = 0, advanceHint: String = "我开始分析照片"): Reply {
         if (blocked != null) {
             return Reply(
                 "好的，我们还在「${state.stage.label}」这一步。先把这一步的事情做完，准备好了对我说「$ADVANCE」。",
@@ -46,7 +49,7 @@ object DemoFlow {
         }
         val wantsAdvance = FlowRules.isAdvanceRequest(text)
         return when (state.stage) {
-            FlowStage.INFO -> info(state.profile, text, wantsAdvance)
+            FlowStage.INFO -> info(state.profile, text, wantsAdvance, advanceHint)
             FlowStage.MEASURE -> measure(state, text, wantsAdvance)
             FlowStage.PATTERN -> pattern(state, text, wantsAdvance, images)
             FlowStage.TRYON -> tryOn(state, text, wantsAdvance)
@@ -59,7 +62,7 @@ object DemoFlow {
 
     // ─────────────────────────────── 资料 ───────────────────────────────
 
-    private fun info(profile: FlowProfile, text: String, wantsAdvance: Boolean): Reply {
+    private fun info(profile: FlowProfile, text: String, wantsAdvance: Boolean, advanceHint: String): Reply {
         val said = ProfileReply.parse(text)
         val merged = said?.let { FlowRules.mergeProfile(profile, it.toFlowProfile()) } ?: profile
         val adopts = listOf("采用", "就用", "可以", "好的", "没问题", "确认").any { it in text }
@@ -73,7 +76,7 @@ object DemoFlow {
 
             // 用户说采用，或者直接报了完整的三项：算作确认
             merged.complete && (adopts || said != null) -> Reply(
-                "好的，这次就用这组数据：${merged.summary()}。想改哪一项直接告诉我；准备好了就说「$ADVANCE」，我开始分析照片。",
+                "好的，这次就用这组数据：${merged.summary()}。想改哪一项直接告诉我；准备好了就说「$ADVANCE」，$advanceHint。",
                 FlowBlock(profile = merged.copy(confirmed = true)),
                 listOf(ADVANCE),
             )

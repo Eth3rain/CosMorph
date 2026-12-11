@@ -7,6 +7,7 @@ import com.eth3rain.customtailoring.agent.DemoAgentGateway
 import com.eth3rain.customtailoring.agent.OpenAiAgentGateway
 import com.eth3rain.customtailoring.data.local.AccountRepository
 import com.eth3rain.customtailoring.data.local.LocalCommunityRepository
+import com.eth3rain.customtailoring.data.local.BackendSampleStore
 import com.eth3rain.customtailoring.data.local.PhotoStore
 import com.eth3rain.customtailoring.data.local.ProfileRepository
 import com.eth3rain.customtailoring.data.local.RecordRepository
@@ -21,6 +22,7 @@ import com.eth3rain.customtailoring.data.remote.HttpAccountApi
 import com.eth3rain.customtailoring.data.remote.HttpPhotoReviewer
 import com.eth3rain.customtailoring.engine.PhotoReviewRouter
 import com.eth3rain.customtailoring.flow.DemoTailoringGateway
+import com.eth3rain.customtailoring.flow.FixedFlowGateway
 import com.eth3rain.customtailoring.flow.OpenAiTailoringGateway
 import com.eth3rain.customtailoring.flow.TailoringRouter
 import kotlinx.coroutines.flow.first
@@ -86,11 +88,15 @@ class AppContainer(app: Application) {
         demo = DemoPhotoReviewer(),
     )
 
-    /** 量体制版大模型的选择入口：填了量体服务地址就用它，否则演示模式下用演示对话顶上。 */
+    /** 内置的后端样例，只给固定流程用。 */
+    val backendSample = BackendSampleStore(app)
+
+    /** 量体制衣对话的选择入口：后端类型选了固定流程用内置的后端样例；否则填了量体服务地址就用它，再否则演示模式下用演示对话顶上。 */
     val tailoring = TailoringRouter(
         settings = settings,
         cloud = OpenAiTailoringGateway(http, json, settings),
         demo = DemoTailoringGateway(),
+        fixed = FixedFlowGateway(sample = { backendSample.get() }),
     )
 
     /** 使用向导（接入的大模型）的选择入口。 */

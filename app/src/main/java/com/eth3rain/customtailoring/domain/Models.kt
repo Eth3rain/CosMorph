@@ -173,11 +173,12 @@ data class PatternResult(
     val garmentModelPath: String? = null,
 )
 
-/** 结果是谁算出来的：云端的大模型，还是没有接服务时的演示实现。 */
+/** 结果是谁算出来的：云端的大模型，没有接服务时的演示实现，还是内置的后端样例（固定流程）。 */
 @Serializable
 enum class EngineKind(val label: String) {
     CLOUD("云端"),
     DEMO("演示"),
+    SAMPLE("后端样例"),
 }
 
 /** 一次量体制版的会话：照片、对话里得出的量体和制版结果。 */

@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 import com.eth3rain.customtailoring.util.Formats
 import kotlinx.serialization.Transient
+import kotlinx.serialization.json.JsonElement
 
 /**
  * 对话流程的阶段。选完照片、通过合规检查之后，量体、制版、试穿、保存都在和大模型的对话里完成。
@@ -114,9 +115,40 @@ data class GarmentDesign(
         }
 }
 
+/** 后端直接给出的一片裁片：闭合折线，单位厘米，x 向右、y 向下，终点不和起点重复。 */
+@Serializable
+data class FlowPanel(
+    val name: String = "",
+    /** 给人看的名字，例如「后片」。 */
+    val label: String = "",
+    /** 每一项是 [x, y]。 */
+    val points: List<List<Double>> = emptyList(),
+)
+
+/**
+ * 制版数据里后端直接给出的那一部分，固定流程才有（见 [com.eth3rain.customtailoring.flow.FixedFlowGateway]）。
+ * 有了它，展开图按 [panels] 画、试穿显示渲染图；App 自己推算的成品规格表不再显示，因为和这份版型对不上。
+ */
+@Serializable
+data class FlowArtifacts(
+    /** 展开图左上角的标题，例如「男西装 · 后端版型」。 */
+    val title: String = "",
+    /** 款式摘要，例如「平驳领、两粒扣、六开身、圆下摆」。 */
+    val designSummary: List<String> = emptyList(),
+    /** 后端预测出的款式参数，字段名是后端的。 */
+    val backendDesign: Map<String, JsonElement> = emptyMap(),
+    val panels: List<FlowPanel> = emptyList(),
+    /** 试穿渲染图的地址（随包资源或应用内文件），交给图片加载器。 */
+    val tryOnFront: String? = null,
+    val tryOnBack: String? = null,
+    /** 这份结果是什么、哪些不随输入变，显示在卡片上。 */
+    val note: String = "",
+)
+
 /**
  * 对话里得出的制版数据。规格表里没有的行按量体数据推算（[com.eth3rain.customtailoring.engine.GarmentMeasures]），
  * [design] 里是用户在对话里调过的设计参数，展开图和三维试穿都按它们画。
+ * [artifacts] 有值时是另一种情况：版型和试穿图由后端给出，按它来显示和导出。
  */
 @Serializable
 data class FlowPattern(
@@ -125,7 +157,11 @@ data class FlowPattern(
     val suggestedSize: String = "",
     val notes: List<String> = emptyList(),
     val design: GarmentDesign = GarmentDesign(),
+    val artifacts: FlowArtifacts? = null,
 ) {
+    /** 版型和试穿图是不是后端直接给的。 */
+    val fromBackend: Boolean get() = artifacts != null
+
     /** 给用户举的修改例子，按衣服说：有袖子的改袖长，下装改长度，无袖的改衣长。 */
     fun exampleEdit(): String = when {
         spec.category.lowerBody -> "${spec.category.lengthLabel}加长 3 厘米"

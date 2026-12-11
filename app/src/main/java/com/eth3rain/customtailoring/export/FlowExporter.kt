@@ -1,14 +1,18 @@
 package com.eth3rain.customtailoring.export
 
 import com.eth3rain.customtailoring.domain.BodyMeasurements
+import com.eth3rain.customtailoring.domain.FlowArtifacts
 import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.FlowProfile
 import com.eth3rain.customtailoring.domain.MeasureId
+import com.eth3rain.customtailoring.domain.PatternSpec
 import com.eth3rain.customtailoring.domain.Sex
 import com.eth3rain.customtailoring.engine.GarmentMeasures
 import com.eth3rain.customtailoring.util.Formats
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -45,6 +49,9 @@ data class ExportData(
     val demo: Boolean,
 ) {
     val sex: Sex get() = profile.sex.takeIf { it != Sex.UNSPECIFIED } ?: Sex.MALE
+
+    /** 这次对话用的是固定流程：量体数据、版型和试穿图来自内置的后端样例，文件里要标明，也要和演示数据区分开。 */
+    val sample: Boolean get() = pattern.artifacts != null
 }
 
 /** 报告里的一节：一个标题，下面几行。表格的表头也算一行。 */
@@ -69,11 +76,14 @@ object FlowExporter {
     }
 
     /**
-     * 展开图下面的一行小字，PNG 和 PDF 里的图都带：单看一张图时也要知道它是示意；
-     * 演示实现画出来的，这里照 [reportSections] 的规矩标明。
+     * 展开图下面的一行小字，PNG 和 PDF 里的图都带：单看一张图时也要知道它是什么画出来的；
+     * 演示实现画出来的、后端样例的裁片，这里照 [reportSections] 的规矩标明。
      */
-    internal fun imageNote(demo: Boolean): String =
-        listOfNotNull("基础版型示意，不是可以直接下料的裁剪图", "演示数据".takeIf { demo }).joinToString(" · ")
+    internal fun imageNote(demo: Boolean, sample: Boolean = false): String = listOfNotNull(
+        if (sample) "版型裁片来自后端样例，不是按这次对话里的量体数据画的" else "基础版型示意，不是可以直接下料的裁剪图",
+        "演示数据".takeIf { demo },
+        "后端样例数据".takeIf { sample },
+    ).joinToString(" · ")
 
     /** 报告的每一节。空的小节不放。 */
     internal fun reportSections(data: ExportData): List<ReportSection> {
@@ -81,11 +91,17 @@ object FlowExporter {
         val spec = pattern.spec
         val design = pattern.design
         val upper = !spec.category.lowerBody
+        val artifacts = pattern.artifacts
         val notes = listOfNotNull(
-            "展开图是按量体和制版数据画的基础版型示意，不是可以直接下料的裁剪图。",
+            if (artifacts != null) {
+                "展开图画的是后端样例里的版型裁片，不是按这次对话里的量体数据画的；裁片的裁剪片数和缝份后端没有给出。"
+            } else {
+                "展开图是按量体和制版数据画的基础版型示意，不是可以直接下料的裁剪图。"
+            },
             "这份文件里有演示实现给出的数据，不代表真实的量体和制版结果。".takeIf { data.demo },
+            "量体数据、版型和试穿图来自后端的一次真实任务样例（男西装，身高 180 cm），不是这次对话里量出来的。".takeIf { artifacts != null },
         )
-        return listOfNotNull(
+        val sections = mutableListOf(
             ReportSection(
                 "个人资料",
                 listOfNotNull(
@@ -102,37 +118,71 @@ object FlowExporter {
                     listOf(id.label, Formats.trim(value), id.unit, data.measurements.confidence[id]?.let { Formats.percent(it) } ?: "")
                 },
             ),
-            ReportSection(
-                "制版数据",
-                listOfNotNull(
-                    listOf("品类", spec.category.label),
-                    listOf("风格", spec.style.label),
-                    listOf("面料", spec.fabric.label),
-                    listOf("版型", spec.fit.label),
-                    if (upper) listOf("袖型", design.sleeveType(spec.category).label) else null,
-                    if (upper) listOf("领型", design.collarType(spec.category).label) else null,
-                    listOf("颜色", colorHex(spec.colorArgb)),
-                    pattern.suggestedSize.takeIf { it.isNotBlank() }?.let { listOf("推荐尺码", it) },
+        )
+        // 版型是后端给的：列后端的裁片和款式参数。App 按量体数据推算的成品规格表和设计参数不放，和这份版型对不上
+        sections += if (artifacts != null) {
+            backendSections(artifacts, spec)
+        } else {
+            listOfNotNull(
+                ReportSection(
+                    "制版数据",
+                    listOfNotNull(
+                        listOf("品类", spec.category.label),
+                        listOf("风格", spec.style.label),
+                        listOf("面料", spec.fabric.label),
+                        listOf("版型", spec.fit.label),
+                        if (upper) listOf("袖型", design.sleeveType(spec.category).label) else null,
+                        if (upper) listOf("领型", design.collarType(spec.category).label) else null,
+                        listOf("颜色", colorHex(spec.colorArgb)),
+                        pattern.suggestedSize.takeIf { it.isNotBlank() }?.let { listOf("推荐尺码", it) },
+                    ),
                 ),
-            ),
-            ReportSection(
-                "成品规格",
-                listOf(listOf("项目", "厘米")) + GarmentMeasures(pattern, data.measurements, data.sex).rows().map { listOf(it.name, Formats.trim(it.valueCm)) },
-            ),
-            ReportSection(
-                "设计参数",
-                listOfNotNull(
-                    design.lengthCm?.let { listOf(spec.category.lengthLabel, Formats.trim(it)) },
-                    design.sleeveLengthCm?.let { listOf("袖长", Formats.trim(it)) },
-                    design.collarCm?.let { listOf("领围", Formats.trim(it)) },
-                    design.hemCm?.let { listOf("下摆", Formats.trim(it)) },
-                    design.easeCm?.let { listOf("松量", Formats.trim(it)) },
+                ReportSection(
+                    "成品规格",
+                    listOf(listOf("项目", "厘米")) + GarmentMeasures(pattern, data.measurements, data.sex).rows().map { listOf(it.name, Formats.trim(it.valueCm)) },
                 ),
-            ).takeIf { it.rows.isNotEmpty() },
+                ReportSection(
+                    "设计参数",
+                    listOfNotNull(
+                        design.lengthCm?.let { listOf(spec.category.lengthLabel, Formats.trim(it)) },
+                        design.sleeveLengthCm?.let { listOf("袖长", Formats.trim(it)) },
+                        design.collarCm?.let { listOf("领围", Formats.trim(it)) },
+                        design.hemCm?.let { listOf("下摆", Formats.trim(it)) },
+                        design.easeCm?.let { listOf("松量", Formats.trim(it)) },
+                    ),
+                ).takeIf { it.rows.isNotEmpty() },
+            )
+        }
+        sections += listOfNotNull(
             ReportSection("制版说明", pattern.notes.map { listOf(it) }).takeIf { pattern.notes.isNotEmpty() },
             ReportSection("说明", notes.map { listOf(it) }),
         )
+        return sections
     }
+
+    /** 版型是后端给的时的制版部分：品类和款式、每片裁片的大小、后端预测出的款式参数（字段名是后端的）。 */
+    private fun backendSections(artifacts: FlowArtifacts, spec: PatternSpec): List<ReportSection> = listOfNotNull(
+        ReportSection(
+            "制版数据",
+            listOfNotNull(
+                listOf("品类", spec.category.label),
+                artifacts.designSummary.takeIf { it.isNotEmpty() }?.let { listOf("款式", it.joinToString(" · ")) },
+                listOf("版型来源", artifacts.title.ifBlank { "后端版型" }),
+            ),
+        ),
+        ReportSection(
+            "版型裁片",
+            artifacts.panels.map { panel ->
+                val xs = panel.points.map { it[0] }
+                val ys = panel.points.map { it[1] }
+                listOf(panel.label.ifBlank { panel.name }, "宽 ${Formats.trim(xs.max() - xs.min())} × 高 ${Formats.trim(ys.max() - ys.min())} cm")
+            },
+        ).takeIf { artifacts.panels.isNotEmpty() },
+        ReportSection(
+            "后端款式参数",
+            artifacts.backendDesign.map { (key, value) -> listOf(key, (value as? JsonPrimitive)?.content ?: value.toString()) },
+        ).takeIf { artifacts.backendDesign.isNotEmpty() },
+    )
 
     /** JSON：资料、量体、制版数据（含整张成品规格表和设计参数），字段名固定，方便后端或别的软件读取。 */
     fun json(data: ExportData): String {
@@ -143,6 +193,8 @@ object FlowExporter {
             put("app", "AI 量体成衣")
             put("schema", 1)
             put("demo", data.demo)
+            // 固定流程：数据来自内置的后端样例
+            put("backendSample", data.sample)
             put("record", buildJsonObject {
                 put("name", data.recordName)
                 put("createdAt", isoTime(data.createdAt))
@@ -175,34 +227,60 @@ object FlowExporter {
             put("pattern", buildJsonObject {
                 put("category", spec.category.name)
                 put("categoryLabel", spec.category.label)
-                put("style", spec.style.name)
-                put("styleLabel", spec.style.label)
-                put("fabric", spec.fabric.name)
-                put("fabricLabel", spec.fabric.label)
-                put("fit", spec.fit.name)
-                put("fitLabel", spec.fit.label)
                 put("colorArgb", spec.colorArgb)
                 put("colorHex", colorHex(spec.colorArgb))
-                put("source", spec.source.name)
-                put("suggestedSize", pattern.suggestedSize)
-                put("design", buildJsonObject {
-                    put("lengthCm", design.lengthCm)
-                    put("lengthLabel", spec.category.lengthLabel)
-                    put("sleeveLengthCm", design.sleeveLengthCm)
-                    put("collarCm", design.collarCm)
-                    put("hemCm", design.hemCm)
-                    put("easeCm", design.easeCm)
-                    put("sleeveType", design.sleeveType?.name)
-                    put("collarType", design.collarType?.name)
-                })
-                put("sizeSpec", buildJsonArray {
-                    GarmentMeasures(pattern, data.measurements, data.sex).rows().forEach { row ->
-                        add(buildJsonObject {
-                            put("name", row.name)
-                            put("valueCm", row.valueCm)
-                        })
-                    }
-                })
+                val artifacts = pattern.artifacts
+                if (artifacts == null) {
+                    put("style", spec.style.name)
+                    put("styleLabel", spec.style.label)
+                    put("fabric", spec.fabric.name)
+                    put("fabricLabel", spec.fabric.label)
+                    put("fit", spec.fit.name)
+                    put("fitLabel", spec.fit.label)
+                    put("source", spec.source.name)
+                    put("suggestedSize", pattern.suggestedSize)
+                    put("design", buildJsonObject {
+                        put("lengthCm", design.lengthCm)
+                        put("lengthLabel", spec.category.lengthLabel)
+                        put("sleeveLengthCm", design.sleeveLengthCm)
+                        put("collarCm", design.collarCm)
+                        put("hemCm", design.hemCm)
+                        put("easeCm", design.easeCm)
+                        put("sleeveType", design.sleeveType?.name)
+                        put("collarType", design.collarType?.name)
+                    })
+                    put("sizeSpec", buildJsonArray {
+                        GarmentMeasures(pattern, data.measurements, data.sex).rows().forEach { row ->
+                            add(buildJsonObject {
+                                put("name", row.name)
+                                put("valueCm", row.valueCm)
+                            })
+                        }
+                    })
+                } else {
+                    // 版型是后端给的：风格、面料、成品规格是 App 按量体数据推算的，不放；放后端的款式参数和每片裁片的轮廓（厘米）
+                    put("source", "backend_sample")
+                    put("designSummary", buildJsonArray { artifacts.designSummary.forEach { add(it) } })
+                    put("backendDesign", JsonObject(artifacts.backendDesign))
+                    put("panels", buildJsonArray {
+                        artifacts.panels.forEach { panel ->
+                            add(
+                                buildJsonObject {
+                                    put("name", panel.name)
+                                    put("label", panel.label)
+                                    put("points", buildJsonArray {
+                                        panel.points.forEach { point ->
+                                            add(buildJsonArray {
+                                                add(point[0])
+                                                add(point[1])
+                                            })
+                                        }
+                                    })
+                                },
+                            )
+                        }
+                    })
+                }
                 put("notes", buildJsonArray { pattern.notes.forEach { add(it) } })
             })
         }
@@ -212,7 +290,7 @@ object FlowExporter {
     /** CSV：每一节先写标题，再一行一条。带 BOM、用 CRLF 换行，Excel 直接打开中文不乱码。 */
     fun csv(data: ExportData): String {
         val lines = mutableListOf(
-            "AI 量体成衣 导出" + if (data.demo) "（演示数据）" else "",
+            "AI 量体成衣 导出" + dataMarker(data),
             "记录,${csvField(data.recordName)}",
             "量体时间,${Formats.dateTime(data.createdAt)}",
             "导出时间,${Formats.dateTime(data.exportedAt)}",
@@ -228,6 +306,13 @@ object FlowExporter {
 
     private fun csvField(value: String): String =
         if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + value.replace("\"", "\"\"") + "\"" else value
+
+    /** 标题后面括号里的标记：演示数据、后端样例数据。 */
+    internal fun dataMarker(data: ExportData): String = when {
+        data.demo -> "（演示数据）"
+        data.sample -> "（后端样例数据）"
+        else -> ""
+    }
 
     private fun colorHex(argb: Long): String = String.format("#%06X", argb and 0xFFFFFF)
 

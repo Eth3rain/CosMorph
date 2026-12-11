@@ -23,6 +23,13 @@ enum class ThemeMode {
     DARK,
 }
 
+/** 量体制衣的对话由谁来回答：云端的大模型，还是内置的后端样例（固定流程，不联网）。 */
+@Serializable
+enum class FlowBackend(val label: String) {
+    CHAT("大模型对话"),
+    FIXED("固定流程"),
+}
+
 /** 全部用户设置。地址类字段为空表示尚未配置。 */
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -33,10 +40,14 @@ data class AppSettings(
     val agentBaseUrl: String = "",
     val agentApiKey: String = "",
     val agentModel: String = "",
+    val flowBackend: FlowBackend = FlowBackend.CHAT,
 ) {
     val cloudConfigured: Boolean get() = cloudBaseUrl.isNotBlank()
 
     val agentConfigured: Boolean get() = agentBaseUrl.isNotBlank() && agentModel.isNotBlank()
+
+    /** 固定流程：不看量体服务地址和演示模式，结果都来自内置的后端样例。 */
+    val fixedFlow: Boolean get() = flowBackend == FlowBackend.FIXED
 }
 
 class SettingsRepository(context: Context) {
@@ -51,6 +62,7 @@ class SettingsRepository(context: Context) {
         val AGENT_BASE_URL = stringPreferencesKey("agent_base_url")
         val AGENT_API_KEY = stringPreferencesKey("agent_api_key")
         val AGENT_MODEL = stringPreferencesKey("agent_model")
+        val FLOW_BACKEND = stringPreferencesKey("flow_backend")
     }
 
     /** 读取出错时回落到默认值，避免界面卡死。 */
@@ -68,6 +80,7 @@ class SettingsRepository(context: Context) {
             prefs[Keys.AGENT_BASE_URL] = next.agentBaseUrl.trim()
             prefs[Keys.AGENT_API_KEY] = next.agentApiKey.trim()
             prefs[Keys.AGENT_MODEL] = next.agentModel.trim()
+            prefs[Keys.FLOW_BACKEND] = next.flowBackend.name
         }
     }
 
@@ -79,6 +92,7 @@ class SettingsRepository(context: Context) {
         agentBaseUrl = this[Keys.AGENT_BASE_URL] ?: "",
         agentApiKey = this[Keys.AGENT_API_KEY] ?: "",
         agentModel = this[Keys.AGENT_MODEL] ?: "",
+        flowBackend = this[Keys.FLOW_BACKEND].toEnumOrDefault(FlowBackend.CHAT),
     )
 
     private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T =

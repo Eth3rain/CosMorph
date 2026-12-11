@@ -1,11 +1,16 @@
 package com.eth3rain.customtailoring.engine
 
+import com.eth3rain.customtailoring.data.local.AppSettings
+import com.eth3rain.customtailoring.data.local.FlowBackend
 import com.eth3rain.customtailoring.data.local.SettingsRepository
 import com.eth3rain.customtailoring.domain.EngineAction
 import com.eth3rain.customtailoring.domain.PhotoReviewer
 import kotlinx.coroutines.flow.first
 
-/** 照片检查的路由：和量体制版的对话一样，先看量体服务地址填没填，再看演示模式开没开。 */
+/**
+ * 照片检查的路由。后端类型选了固定流程时用内置的检查（全部通过）：固定流程不联网，内置的后端样例里也没有照片检查这一环。
+ * 否则和量体制版的对话一样，先看量体服务地址填没填，再看演示模式开没开。
+ */
 class PhotoReviewRouter(
     private val settings: SettingsRepository,
     private val cloud: PhotoReviewer,
@@ -20,9 +25,12 @@ class PhotoReviewRouter(
         data class Unavailable(val reason: String, val action: EngineAction) : Resolved
     }
 
-    suspend fun resolve(): Resolved {
-        val current = settings.settings.first()
-        return when {
+    suspend fun resolve(): Resolved = choose(settings.settings.first(), cloud, demo)
+
+    companion object {
+        /** 只看设置来决定用哪个实现，不含读盘。 */
+        internal fun choose(current: AppSettings, cloud: PhotoReviewer, demo: PhotoReviewer): Resolved = when {
+            current.flowBackend == FlowBackend.FIXED -> Resolved.DemoFallback(demo)
             current.cloudConfigured -> Resolved.Ready(cloud)
             current.demoMode -> Resolved.DemoFallback(demo)
             else -> Resolved.Unavailable("还没有填写量体服务地址", EngineAction.CONFIGURE_CLOUD)
