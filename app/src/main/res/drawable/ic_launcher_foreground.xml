@@ -8,13 +8,13 @@
     <!-- 软尺（斜向弧线，尾端带刻度感） -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#F2C48D"
+        android:strokeColor="#FFB1D9"
         android:strokeWidth="2.6"
         android:strokeLineCap="round"
         android:pathData="M30,82 C38,88 50,90 60,87" />
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#F2C48D"
+        android:strokeColor="#FFB1D9"
         android:strokeWidth="1.6"
         android:strokeLineCap="round"
         android:pathData="M36,84 L35,81 M43,86 L42,83 M50,87.5 L49.5,84.5 M57,87 L56,84" />

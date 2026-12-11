@@ -12,7 +12,7 @@ import com.eth3rain.customtailoring.data.local.PhotoStore
 import com.eth3rain.customtailoring.data.local.ProfileRepository
 import com.eth3rain.customtailoring.data.local.RecordRepository
 import com.eth3rain.customtailoring.data.local.SettingsRepository
-import com.eth3rain.customtailoring.data.mock.CommunityDemoImages
+import com.eth3rain.customtailoring.data.mock.CommunityDemoAssets
 import com.eth3rain.customtailoring.data.mock.DemoAccountApi
 import com.eth3rain.customtailoring.data.mock.DemoPhotoReviewer
 import com.eth3rain.customtailoring.data.remote.AccountApiRouter
@@ -73,7 +73,7 @@ class AppContainer(app: Application) {
         communityFile = File(communityDir, "community.json"),
         json = json,
         deleteImage = postPhotos::delete,
-        demoImages = { CommunityDemoImages.generate(File(communityDir, "demo")) },
+        demoImages = { CommunityDemoAssets.install(app, File(communityDir, "demo")) },
         canInteract = { account.isCloud() },
     )
 

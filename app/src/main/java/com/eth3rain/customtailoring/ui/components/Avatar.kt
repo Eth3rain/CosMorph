@@ -17,9 +17,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import com.eth3rain.customtailoring.ui.theme.brandBrush
 import java.io.File
 
-/** 头像：有图片就用图片，否则显示名字的第一个字。 */
+/** 头像：有图片就用图片，否则在淡粉紫渐变的圆底上显示名字的第一个字。 */
 @Composable
 fun Avatar(
     avatarPath: String?,
@@ -31,7 +32,7 @@ fun Avatar(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primaryContainer),
+            .background(brandBrush(saturated = false)),
         contentAlignment = Alignment.Center,
     ) {
         if (avatarPath != null) {

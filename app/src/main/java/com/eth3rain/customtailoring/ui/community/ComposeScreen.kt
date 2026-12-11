@@ -264,7 +264,7 @@ fun ComposeScreen(
                     value = state.text,
                     onValueChange = vm::setText,
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("分享你的制衣效果，或聊聊量体、制版的心得。输入 # 可以加话题，例如 #衬衫") },
+                    placeholder = { Text("分享你的 cos 服上身效果，或聊聊量体、打版的心得。输入 # 可以加话题，例如 #和服") },
                     minLines = 4,
                     maxLines = 12,
                     supportingText = { Text("${state.text.length} / $MAX_POST_TEXT") },

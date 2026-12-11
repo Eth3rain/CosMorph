@@ -1,6 +1,8 @@
 package com.eth3rain.customtailoring.ui.community
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,21 +13,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,7 +46,6 @@ import com.eth3rain.customtailoring.ui.communityAccess
 import com.eth3rain.customtailoring.ui.components.BackTopBar
 import com.eth3rain.customtailoring.ui.components.EmptyState
 import com.eth3rain.customtailoring.ui.navigation.Routes
-import com.eth3rain.customtailoring.util.Formats
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -86,8 +92,6 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
 
     val users = community.users
 
-    val comments = community.comments
-
     val following = community.following
 
     val profile = container.profile.profile
@@ -119,7 +123,10 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     }
 }
 
-/** 搜索页：没有输入时显示热门话题和推荐的创作者，输入后按话题、用户、动态分组显示结果。 */
+/**
+ * 搜索页：没有输入时是热门话题和推荐的作者；输入后按话题、用户、动态分组显示，动态是双列瀑布流。
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val vm: SearchViewModel = appViewModel(key = "search") { SearchViewModel(it) }
@@ -128,12 +135,12 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val hotTopics by vm.hotTopics.collectAsStateWithLifecycle()
     val suggested by vm.suggested.collectAsStateWithLifecycle()
     val users by vm.users.collectAsStateWithLifecycle()
-    val comments by vm.comments.collectAsStateWithLifecycle()
     val following by vm.following.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
     val canInteract by vm.canInteract.collectAsStateWithLifecycle()
-    val counts = remember(comments) { commentCounts(comments) }
-    val now = remember { System.currentTimeMillis() }
+    val self = remember(profile.displayName, profile.avatarPath) {
+        PostAuthor(profile.displayName, profile.avatarPath, isMe = true)
+    }
     // 本地账户只能浏览：点了关注、点赞，提示并带去账户页
     val signIn = rememberSignInPrompt { onOpen(Routes.ACCOUNT) }
 
@@ -144,151 +151,172 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     ) {
         BackTopBar(title = "搜索", onBack = onBack)
 
-        OutlinedTextField(
+        SearchField(
             value = query,
-            onValueChange = vm::setQuery,
+            onChange = vm::setQuery,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            placeholder = { Text("搜动态、话题或用户") },
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { vm.setQuery("") }) {
-                        Icon(Icons.Outlined.Close, contentDescription = "清空")
+                .padding(horizontal = 12.dp),
+        )
+
+        StaggeredPosts(
+            posts = if (query.isBlank()) emptyList() else results.posts,
+            users = users,
+            self = self,
+            contentPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 32.dp),
+            onLike = { vm.toggleLike(it.id, signIn) },
+            onOpen = { onOpen(Routes.post(it.id)) },
+            onOpenAuthor = { onOpen(Routes.user(it)) },
+            header = {
+                if (query.isBlank()) {
+                    if (hotTopics.isNotEmpty()) {
+                        item(key = "hot-title", span = StaggeredGridItemSpan.FullLine) {
+                            SectionLabel("热门话题", "点一个话题，看大家都在聊什么")
+                        }
+                        item(key = "hot-topics", span = StaggeredGridItemSpan.FullLine) {
+                            WrappedTopics(hotTopics) { onOpen(Routes.topic(it)) }
+                        }
+                    }
+                    if (suggested.isNotEmpty()) {
+                        item(key = "suggested-title", span = StaggeredGridItemSpan.FullLine) {
+                            SectionLabel(
+                                "推荐的 cos 作者",
+                                if (canInteract) {
+                                    "点「关注」后，回到社区的「关注」分类就能看到他们的动态"
+                                } else {
+                                    "本地账户只能浏览社区，注册或登录云端账户后才能关注"
+                                },
+                            )
+                        }
+                        suggested.forEach { user ->
+                            item(key = "user/${user.id}", span = StaggeredGridItemSpan.FullLine) {
+                                UserRow(
+                                    user = user,
+                                    following = user.id in following,
+                                    onClick = { onOpen(Routes.user(user.id)) },
+                                    onFollow = { vm.toggleFollow(user.id, signIn) },
+                                )
+                            }
+                        }
+                    }
+                    // 话题和作者都还没有：数据还没读到，先转个圈
+                    if (hotTopics.isEmpty() && suggested.isEmpty()) {
+                        item(key = "loading", span = StaggeredGridItemSpan.FullLine) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 48.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { CircularProgressIndicator() }
+                        }
+                    }
+                } else {
+                    if (results.isEmpty) {
+                        item(key = "none", span = StaggeredGridItemSpan.FullLine) {
+                            EmptyState(
+                                icon = Icons.Outlined.SearchOff,
+                                title = "没有找到相关内容",
+                                subtitle = "换个关键词试试，比如服装（和服）、话题或昵称",
+                                modifier = Modifier.padding(top = 24.dp),
+                            )
+                        }
+                    }
+                    if (results.topics.isNotEmpty()) {
+                        item(key = "topic-title", span = StaggeredGridItemSpan.FullLine) { SectionLabel("话题") }
+                        item(key = "topics", span = StaggeredGridItemSpan.FullLine) {
+                            WrappedTopics(results.topics) { onOpen(Routes.topic(it)) }
+                        }
+                    }
+                    if (results.users.isNotEmpty()) {
+                        item(key = "user-title", span = StaggeredGridItemSpan.FullLine) { SectionLabel("用户") }
+                        results.users.forEach { user ->
+                            item(key = "user/${user.id}", span = StaggeredGridItemSpan.FullLine) {
+                                UserRow(
+                                    user = user,
+                                    following = user.id in following,
+                                    onClick = { onOpen(Routes.user(user.id)) },
+                                    onFollow = { vm.toggleFollow(user.id, signIn) },
+                                )
+                            }
+                        }
+                    }
+                    if (results.posts.isNotEmpty()) {
+                        item(key = "post-title", span = StaggeredGridItemSpan.FullLine) { SectionLabel("动态") }
                     }
                 }
             },
-            singleLine = true,
-            shape = MaterialTheme.shapes.extraLarge,
         )
-
-        Spacer(Modifier.height(8.dp))
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (query.isBlank()) {
-                if (hotTopics.isNotEmpty()) {
-                    item(key = "hot-title") { SectionLabel("热门话题", "点一个话题，看大家都在聊什么") }
-                    item(key = "hot-topics") { WrappedTopics(hotTopics) { onOpen(Routes.topic(it)) } }
-                }
-                if (suggested.isNotEmpty()) {
-                    item(key = "suggested-title") {
-                        SectionLabel(
-                            "推荐的创作者",
-                            if (canInteract) {
-                                "点「关注」后，他们的动态会出现在社区的「关注」栏目里"
-                            } else {
-                                "本地账户只能浏览社区，注册或登录云端账户后才能关注"
-                            },
-                        )
-                    }
-                    items(suggested, key = { "user/${it.id}" }) { user ->
-                        UserRow(
-                            user = user,
-                            following = user.id in following,
-                            onClick = { onOpen(Routes.user(user.id)) },
-                            onFollow = { vm.toggleFollow(user.id, signIn) },
-                        )
-                    }
-                }
-            } else {
-                if (results.isEmpty) {
-                    item(key = "none") {
-                        EmptyState(
-                            icon = Icons.Outlined.SearchOff,
-                            title = "没有找到相关内容",
-                            subtitle = "换个关键词试试，比如品类（衬衫）、话题或昵称",
-                            modifier = Modifier.padding(top = 24.dp),
-                        )
-                    }
-                }
-                if (results.topics.isNotEmpty()) {
-                    item(key = "topic-title") { SectionLabel("话题") }
-                    item(key = "topics") { WrappedTopics(results.topics) { onOpen(Routes.topic(it)) } }
-                }
-                if (results.users.isNotEmpty()) {
-                    item(key = "user-title") { SectionLabel("用户") }
-                    items(results.users, key = { "user/${it.id}" }) { user ->
-                        UserRow(
-                            user = user,
-                            following = user.id in following,
-                            onClick = { onOpen(Routes.user(user.id)) },
-                            onFollow = { vm.toggleFollow(user.id, signIn) },
-                        )
-                    }
-                }
-                if (results.posts.isNotEmpty()) {
-                    item(key = "post-title") { SectionLabel("动态") }
-                    items(results.posts, key = { it.id }) { post ->
-                        FeedPostCard(
-                            post = post,
-                            author = authorOf(post, profile.displayName, profile.avatarPath, users),
-                            timeLabel = Formats.relativeTime(post.createdAt, now),
-                            commentCount = counts[post.id] ?: 0,
-                            isFollowing = post.authorId in following,
-                            onLike = { vm.toggleLike(post.id, signIn) },
-                            onComment = { onOpen(Routes.post(post.id)) },
-                            onOpen = { onOpen(Routes.post(post.id)) },
-                            onOpenAuthor = { onOpen(Routes.user(post.authorId)) },
-                            onTopic = { onOpen(Routes.topic(it)) },
-                            onFollow = { vm.toggleFollow(post.authorId, signIn) },
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
-/** 话题页：带这个话题的全部动态。 */
+/** 话题页：带这个话题的全部动态，双列瀑布流。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TopicScreen(topic: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val vm: CommunityViewModel = appViewModel(key = "topic") { CommunityViewModel(it) }
     val posts by vm.posts.collectAsStateWithLifecycle()
     val users by vm.users.collectAsStateWithLifecycle()
-    val comments by vm.comments.collectAsStateWithLifecycle()
-    val following by vm.following.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
-    val counts = remember(comments) { commentCounts(comments) }
     val shown = remember(posts, topic) { CommunityQueries.inTopic(posts, topic) }
-    val now = remember { System.currentTimeMillis() }
-    // 本地账户只能浏览：点了点赞、关注，提示并带去账户页
+    val self = remember(profile.displayName, profile.avatarPath) {
+        PostAuthor(profile.displayName, profile.avatarPath, isMe = true)
+    }
+    // 本地账户只能浏览：点了点赞，提示并带去账户页
     val signIn = rememberSignInPrompt { onOpen(Routes.ACCOUNT) }
 
     Column(Modifier.fillMaxSize()) {
         BackTopBar(title = "#$topic", onBack = onBack)
-        Text(
-            if (shown.isEmpty()) "还没有这个话题的动态" else "共 ${shown.size} 条动态",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+        StaggeredPosts(
+            posts = shown,
+            users = users,
+            self = self,
+            contentPadding = PaddingValues(start = 12.dp, top = 4.dp, end = 12.dp, bottom = 32.dp),
+            onLike = { vm.toggleLike(it.id, signIn) },
+            onOpen = { onOpen(Routes.post(it.id)) },
+            onOpenAuthor = { onOpen(Routes.user(it)) },
+            header = {
+                item(key = "count", span = StaggeredGridItemSpan.FullLine) {
+                    Text(
+                        if (shown.isEmpty()) "还没有这个话题的动态" else "共 ${shown.size} 条动态",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
+                    )
+                }
+            },
         )
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(shown, key = { it.id }) { post ->
-                FeedPostCard(
-                    post = post,
-                    author = authorOf(post, profile.displayName, profile.avatarPath, users),
-                    timeLabel = Formats.relativeTime(post.createdAt, now),
-                    commentCount = counts[post.id] ?: 0,
-                    isFollowing = post.authorId in following,
-                    onLike = { vm.toggleLike(post.id, signIn) },
-                    onComment = { onOpen(Routes.post(post.id)) },
-                    onOpen = { onOpen(Routes.post(post.id)) },
-                    onOpenAuthor = { onOpen(Routes.user(post.authorId)) },
-                    onTopic = { onOpen(Routes.topic(it)) },
-                    onFollow = { vm.toggleFollow(post.authorId, signIn) },
-                )
-            }
-        }
     }
+}
+
+/** 搜索框：胶囊形，白底，输入后右边有清空按钮。 */
+@Composable
+private fun SearchField(
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = modifier,
+        placeholder = { Text("搜动态、话题或用户", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+        trailingIcon = {
+            if (value.isNotEmpty()) {
+                IconButton(onClick = { onChange("") }) {
+                    Icon(Icons.Outlined.Close, contentDescription = "清空")
+                }
+            }
+        },
+        singleLine = true,
+        shape = CircleShape,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+        ),
+    )
 }
 
 @Composable

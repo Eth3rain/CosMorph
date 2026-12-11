@@ -68,6 +68,27 @@ object Formats {
         }
     }
 
+    /** 活动的时间：同一天是「12月23日」，跨天是「12月23日–25日」，跨月补上月份，跨年两个日期都写全年份。 */
+    fun eventDates(startAt: Long, endAt: Long): String {
+        val zone = ZoneId.systemDefault()
+        val start = Instant.ofEpochMilli(startAt).atZone(zone).toLocalDate()
+        val end = Instant.ofEpochMilli(endAt).atZone(zone).toLocalDate()
+        if (start == end) return date(startAt)
+        val sameYear = start.year == end.year
+        val fullDate = SimpleDateFormat("yyyy年M月d日", Locale.CHINA)
+        val startText = if (sameYear) date(startAt) else fullDate.format(Date(startAt))
+        val endText = when {
+            sameYear && start.month == end.month -> String.format(Locale.US, "%d日", end.dayOfMonth)
+            sameYear -> date(endAt)
+            else -> fullDate.format(Date(endAt))
+        }
+        return startText + "–" + endText
+    }
+
+    /** 界面上常用的整数：1234 显示为 1234，12345 显示为 1.2 万。 */
+    fun count(value: Int): String =
+        if (value < 10_000) value.toString() else String.format(Locale.US, "%.1f 万", value / 10_000.0)
+
     fun duration(ms: Long): String = when {
         ms < 1000 -> "$ms ms"
         ms < 60_000 -> String.format(Locale.US, "%.1f 秒", ms / 1000.0)

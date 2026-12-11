@@ -2,6 +2,8 @@ package com.eth3rain.customtailoring.data.local
 
 import com.eth3rain.customtailoring.data.mock.DemoCommunity
 import com.eth3rain.customtailoring.domain.Comment
+import com.eth3rain.customtailoring.domain.CommunityEvent
+import com.eth3rain.customtailoring.domain.CommunityQueries
 import com.eth3rain.customtailoring.domain.CommunityRepository
 import com.eth3rain.customtailoring.domain.CommunityUser
 import com.eth3rain.customtailoring.domain.MAX_COMMENT_TEXT
@@ -25,11 +27,14 @@ import java.util.UUID
 data class CommunityData(
     /** 是否已经写入过演示数据。 */
     val seeded: Boolean = false,
+    /** 写入的是哪一版演示内容；旧文件没有这个字段，按第一版算。 */
+    val seedVersion: Int = 1,
     val users: List<CommunityUser> = emptyList(),
     val posts: List<Post> = emptyList(),
     val comments: List<Comment> = emptyList(),
     /** 本人关注的用户 id。 */
     val following: List<String> = emptyList(),
+    val events: List<CommunityEvent> = emptyList(),
 )
 
 /**
@@ -40,9 +45,9 @@ data class CommunityData(
 class LocalCommunityRepository(
     communityFile: File,
     json: Json,
-    /** 删除不再被任何动态引用的配图文件。 */
+    /** 删除不再被任何动态、用户或活动引用的图片文件。 */
     private val deleteImage: (String) -> Unit = {},
-    /** 第一次打开时给演示动态配图：返回「图片键 → 文件路径」。画不出来就不配图。 */
+    /** 演示内容用的配图：返回「图片键 → 文件路径」。取不到的图就不配。 */
     private val demoImages: suspend () -> Map<String, String> = { emptyMap() },
     /** 现在的账户能不能在社区里发帖、关注、点赞、评论。 */
     private val canInteract: suspend () -> Boolean = { true },
@@ -60,6 +65,8 @@ class LocalCommunityRepository(
 
     private val _following = MutableStateFlow<Set<String>>(emptySet())
 
+    private val _events = MutableStateFlow<List<CommunityEvent>>(emptyList())
+
     override val posts: StateFlow<List<Post>> = _posts.asStateFlow()
 
     override val users: StateFlow<Map<String, CommunityUser>> = _users.asStateFlow()
@@ -67,6 +74,8 @@ class LocalCommunityRepository(
     override val comments: StateFlow<List<Comment>> = _comments.asStateFlow()
 
     override val following: StateFlow<Set<String>> = _following.asStateFlow()
+
+    override val events: StateFlow<List<CommunityEvent>> = _events.asStateFlow()
 
     override suspend fun ensureLoaded() = change { it }
 
@@ -117,20 +126,14 @@ class LocalCommunityRepository(
 
     override suspend fun delete(id: String) {
         if (!canInteract()) return
-        var removed: Post? = null
+        // 只能删自己的动态，连同它的评论；配图没有人再引用的话，change() 里的清理会删掉
         change { data ->
-            // 只能删自己的动态
             val target = data.posts.firstOrNull { it.id == id && isMine(it) } ?: return@change data
-            removed = target
             data.copy(
                 posts = data.posts - target,
                 comments = data.comments.filterNot { it.postId == id },
             )
         }
-        val target = removed ?: return
-        // 同一张图可能被别的动态引用，只删没人用的
-        val stillUsed = _posts.value.flatMapTo(mutableSetOf()) { it.imagePaths }
-        target.imagePaths.filter { it !in stillUsed }.forEach(deleteImage)
     }
 
     override suspend fun toggleLike(id: String) {
@@ -205,14 +208,51 @@ class LocalCommunityRepository(
      */
     private suspend fun change(transform: suspend (CommunityData) -> CommunityData) = mutex.withLock {
         val stored = store.read()
-        val current = if (stored.seeded) stored else DemoCommunity.seed(demoImages())
+        // 演示内容更新过：换成新版的，本人发的内容保留
+        val outdated = stored.seeded && stored.seedVersion < DemoCommunity.VERSION
+        val seeded = when {
+            !stored.seeded -> DemoCommunity.seed(demoImages())
+            outdated -> DemoCommunity.upgrade(stored, demoImages())
+            else -> stored
+        }
+        // 演示活动都结束了：按现在的时间重新排一遍，活动列表不会一直空着
+        val finished = seeded.events.isNotEmpty() && seeded.events.all { it.endAt < System.currentTimeMillis() }
+        val current = if (finished) DemoCommunity.rollEvents(seeded) else seeded
         val next = transform(current)
-        // 第一次载入也要落盘，否则每次启动都会重新画一遍演示配图
-        if (next != current || !stored.seeded) store.write(next)
+        // 第一次载入、升级、活动重排都要落盘：否则每次启动都会重新准备一遍演示配图、重做升级，
+        // 重排过的活动时间也会一直往后跳
+        if (next != current || !stored.seeded || outdated || finished) store.write(next)
+        // 被换掉的演示配图和头像已经没有人用了
+        dropUnusedImages(stored, next)
         _posts.value = next.posts.sortedByDescending { it.createdAt }
         _users.value = next.users.associateBy { it.id }
         _comments.value = next.comments.sortedByDescending { it.createdAt }
         _following.value = next.following.toSet()
+        _events.value = CommunityQueries.upcomingEvents(next.events)
         Unit
+    }
+
+    /**
+     * 旧数据里有、新数据里没有人引用的图片，交给 [deleteImage]：升级时被换掉的演示配图，
+     * 或者本人删掉的动态的配图（同一张图可能被别的动态引用，只删没人用的）。
+     */
+    private fun dropUnusedImages(old: CommunityData, next: CommunityData) {
+        val before = buildSet {
+            old.posts.forEach { addAll(it.imagePaths) }
+            old.users.forEach {
+                it.avatarPath?.let(::add)
+                it.coverPath?.let(::add)
+            }
+            old.events.forEach { it.coverPath?.let(::add) }
+        }
+        val used = buildSet {
+            next.posts.forEach { addAll(it.imagePaths) }
+            next.users.forEach {
+                it.avatarPath?.let(::add)
+                it.coverPath?.let(::add)
+            }
+            next.events.forEach { it.coverPath?.let(::add) }
+        }
+        (before - used).forEach(deleteImage)
     }
 }

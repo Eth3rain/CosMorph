@@ -1,11 +1,14 @@
 package com.eth3rain.customtailoring.data.local
 
 import com.eth3rain.customtailoring.di.AppJson
+import com.eth3rain.customtailoring.data.mock.DemoCommunity
+import com.eth3rain.customtailoring.domain.Comment
 import com.eth3rain.customtailoring.domain.CommunityQueries
 import com.eth3rain.customtailoring.domain.CommunityUser
 import com.eth3rain.customtailoring.domain.MAX_POST_IMAGES
 import com.eth3rain.customtailoring.domain.MAX_COMMENT_TEXT
 import com.eth3rain.customtailoring.domain.MAX_POST_TEXT
+import com.eth3rain.customtailoring.domain.Post
 import com.eth3rain.customtailoring.domain.PostDraft
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -26,22 +29,15 @@ class LocalCommunityRepositoryTest {
     /** 被删掉的图片路径。 */
     private val deleted = mutableListOf<String>()
 
-    /** 演示配图：「图片键 → 路径」。 */
+    /** 演示配图：「图片键 → 路径」。只给一部分，其余的演示动态就没有配图。 */
     private var images = mapOf(
-        "shirt_blue" to "/img/shirt_blue.jpg",
-        "figure_front" to "/img/figure_front.jpg",
-        "figure_side" to "/img/figure_side.jpg",
+        "avatar_ling" to "/img/avatar_ling.jpg",
+        "post01_a" to "/img/post01_a.jpg",
+        "post03_a" to "/img/post03_a.jpg",
+        "event_01" to "/img/event_01.jpg",
     )
 
     private fun file() = File(folder.root, "community.json")
-
-    private fun repository(cloud: Boolean = true) = LocalCommunityRepository(
-        communityFile = file(),
-        json = AppJson,
-        deleteImage = { deleted.add(it) },
-        demoImages = { images },
-        canInteract = { cloud },
-    )
 
     @Test
     fun `the first launch seeds a few demo users and posts`() = runTest {
@@ -53,8 +49,15 @@ class LocalCommunityRepositoryTest {
         assertTrue(repository.posts.value.first().createdAt >= repository.posts.value.last().createdAt)
         assertTrue(repository.users.value.containsKey("u_ling"))
         // 有一条演示动态带图，并且授权用作拍摄示例
-        assertTrue(repository.posts.value.any { it.imagePaths == listOf("/img/shirt_blue.jpg") })
+        assertTrue(repository.posts.value.any { "/img/post01_a.jpg" in it.imagePaths })
         assertTrue(repository.examplePosts().isNotEmpty())
+        // 演示用户带头像，没给图的用户就没有
+        assertEquals("/img/avatar_ling.jpg", repository.users.value.getValue("u_ling").avatarPath)
+        assertNull(repository.users.value.getValue("u_mu").avatarPath)
+        // 活动只留还没结束的，封面有图才带
+        assertTrue(repository.events.value.isNotEmpty())
+        assertEquals("/img/event_01.jpg", repository.events.value.first { it.id == "e1" }.coverPath)
+        assertTrue(repository.events.value.any { it.coverPath == null })
         // 演示动态带点赞数，评论的时间都晚于对应动态
         assertTrue(repository.posts.value.any { it.likeCount > 0 })
         val comments = repository.comments.value
@@ -141,7 +144,7 @@ class LocalCommunityRepositoryTest {
         repository.update("p1", "改不掉", allowAsExample = false)
         repository.delete("p1")
 
-        assertEquals("第一件自己量的衬衫下线了。胸围放量 8 cm，肩线按量体结果收了 0.5 cm，上身很服帖。#衬衫 #自制成衣", repository.post("p1")?.text)
+        assertEquals(DemoCommunity.seed(emptyMap()).posts.first { it.id == "p1" }.text, repository.post("p1")?.text)
         assertNotNull(repository.post("p1"))
         assertTrue(deleted.isEmpty())
     }
@@ -374,6 +377,119 @@ class LocalCommunityRepositoryTest {
         assertFalse(post.liked)
         assertEquals(0, repository.users.value.getValue("u_old").followers)
         assertEquals(emptyList<String>(), repository.following.value.toList())
-        assertTrue(repository.comments.value.isEmpty())
+        // 旧文件里的内容原样保留；演示内容换成了新版，新版里没有挂在旧动态上的评论
+        assertTrue(repository.comments.value.none { it.postId == "old1" })
     }
+
+    @Test
+    fun `a demo version that is out of date is replaced, my own posts comments and follows stay`() = runTest {
+        // 第一版留下的存档：旧的演示数据，加上本人发的一条动态、本人的两条评论、关注的两个用户
+        val mine = Post(
+            id = "mine1", authorId = CommunityUser.ME, createdAt = 50, text = "我自己的动态 #自制成衣",
+            imagePaths = listOf("/img/mine.jpg"),
+        )
+        val old = CommunityData(
+            seeded = true,
+            users = listOf(CommunityUser("u_ling", "裁缝阿玲"), CommunityUser("u_gone", "第一版别的用户")),
+            posts = listOf(
+                Post(id = "p1", authorId = "u_ling", createdAt = 10, text = "旧演示动态 #衬衫", imagePaths = listOf("/img/old_demo.jpg")),
+                mine,
+            ),
+            comments = listOf(
+                Comment("old-c", "p1", "u_ling", 12, "旧演示评论"),
+                Comment("mine-c", "p1", CommunityUser.ME, 14, "我给旧演示动态的评论"),
+                Comment("mine-c2", "mine1", CommunityUser.ME, 15, "给自己的评论"),
+            ),
+            following = listOf("u_ling", "u_gone"),
+        )
+        file().writeText(AppJson.encodeToString(CommunityData.serializer(), old))
+        var prepared = 0
+
+        val repository = repository(prepared = { prepared++ })
+        repository.ensureLoaded()
+
+        // 演示内容是新版，并且写回了文件
+        assertEquals(DemoCommunity.VERSION, AppJson.decodeFromString(CommunityData.serializer(), file().readText()).seedVersion)
+        assertTrue(repository.posts.value.any { "/img/post01_a.jpg" in it.imagePaths })
+        assertTrue(repository.posts.value.none { "/img/old_demo.jpg" in it.imagePaths })
+        assertTrue(repository.users.value.getValue("u_ling").nickname != "裁缝阿玲")
+        // 本人发的、评论的都保留；挂在已经换掉的旧演示动态上的评论留不住
+        assertEquals(mine, repository.post("mine1"))
+        assertEquals(listOf("mine-c2"), repository.comments.value.filter { it.authorId == CommunityUser.ME }.map { it.id })
+        // 关注的人里，还在的才留：新版演示用户和别的用户都在
+        assertEquals(setOf("u_ling", "u_gone"), repository.following.value)
+        assertTrue(repository.users.value.containsKey("u_gone"))
+        // 旧演示配图被清理，本人的配图不动
+        assertEquals(listOf("/img/old_demo.jpg"), deleted)
+        assertTrue(repository.events.value.isNotEmpty())
+
+        // 再启动一次：演示内容已经是新版，不再重新准备配图
+        val restarted = repository(prepared = { prepared++ })
+        restarted.ensureLoaded()
+        assertEquals(1, prepared)
+        assertEquals(mine, restarted.post("mine1"))
+    }
+
+    @Test
+    fun `events that have all finished are moved forward on the next launch`() = runTest {
+        repository().ensureLoaded()
+        // 把存档里的活动都挪到很久以前：装了很久之后，演示活动都过完了
+        val stored = AppJson.decodeFromString(CommunityData.serializer(), file().readText())
+        val past = System.currentTimeMillis() - 100 * 24 * 3_600_000L
+        file().writeText(
+            AppJson.encodeToString(
+                CommunityData.serializer(),
+                stored.copy(events = stored.events.map { it.copy(startAt = past, endAt = past + 1000) }),
+            ),
+        )
+
+        val restarted = repository()
+        restarted.ensureLoaded()
+
+        // 读到过期的活动就按现在的时间重排：还是那几场，封面不变，并且写回了文件
+        assertEquals(stored.events.map { it.id }.toSet(), restarted.events.value.map { it.id }.toSet())
+        assertEquals(
+            stored.events.associate { it.id to it.coverPath },
+            restarted.events.value.associate { it.id to it.coverPath },
+        )
+        assertTrue(restarted.events.value.all { it.endAt > System.currentTimeMillis() })
+        val saved = AppJson.decodeFromString(CommunityData.serializer(), file().readText())
+        assertEquals(
+            restarted.events.value.associate { it.id to it.startAt },
+            saved.events.associate { it.id to it.startAt },
+        )
+    }
+
+    @Test
+    fun `an event that has finished drops off the list while the others stay`() = runTest {
+        repository().ensureLoaded()
+        val stored = AppJson.decodeFromString(CommunityData.serializer(), file().readText())
+        val first = stored.events.minBy { it.startAt }
+        val past = System.currentTimeMillis() - 3 * 3_600_000L
+        file().writeText(
+            AppJson.encodeToString(
+                CommunityData.serializer(),
+                stored.copy(
+                    events = stored.events.map { if (it.id == first.id) it.copy(startAt = past, endAt = past + 1000) else it },
+                ),
+            ),
+        )
+
+        val restarted = repository()
+        restarted.ensureLoaded()
+
+        // 列表按开始时间排，所以比的是不比先后的集合
+        assertEquals(stored.events.map { it.id }.toSet() - first.id, restarted.events.value.map { it.id }.toSet())
+    }
+
+    private fun repository(cloud: Boolean = true, prepared: () -> Unit = {}) = LocalCommunityRepository(
+        communityFile = file(),
+        json = AppJson,
+        deleteImage = { deleted.add(it) },
+        demoImages = {
+            prepared()
+            images
+        },
+        canInteract = { cloud },
+    )
 }

@@ -20,6 +20,10 @@ data class CommunityUser(
     val bio: String = "",
     /** 关注这位用户的人数。 */
     val followers: Int = 0,
+    /** 头像在应用内的路径；没有就显示昵称的第一个字。 */
+    val avatarPath: String? = null,
+    /** 主页顶上横幅在应用内的路径；没有就显示粉紫渐变。 */
+    val coverPath: String? = null,
 ) {
     companion object {
         /** 这台手机上的用户在社区里的固定身份，不随本地 / 云端账户变化。 */
@@ -65,6 +69,33 @@ data class ExamplePhoto(
     val authorName: String,
 )
 
+/** 活动的类型。 */
+@Serializable
+enum class EventKind(val label: String) {
+    CONVENTION("漫展"),
+    MEETUP("面基"),
+    SHOOT("约拍"),
+    WORKSHOP("讲座"),
+}
+
+/** 一场活动或漫展。现在是演示内容，只能看，不能报名。 */
+@Serializable
+data class CommunityEvent(
+    val id: String,
+    val title: String,
+    /** 封面在应用内的路径；没有就不配图。 */
+    val coverPath: String? = null,
+    val kind: EventKind = EventKind.CONVENTION,
+    val startAt: Long,
+    val endAt: Long,
+    val city: String = "",
+    val venue: String = "",
+    val summary: String = "",
+    /** 想去的人数。 */
+    val going: Int = 0,
+    val tags: List<String> = emptyList(),
+)
+
 /** 发布动态时的内容。话题从文字里解析，不用单独传。 */
 data class PostDraft(
     val text: String,
@@ -103,6 +134,9 @@ interface CommunityRepository {
     /** 本人关注的用户 id。 */
     val following: StateFlow<Set<String>>
 
+    /** 活动和漫展，按开始时间从近到远；已结束的不在里面。 */
+    val events: StateFlow<List<CommunityEvent>>
+
     suspend fun ensureLoaded()
 
     suspend fun post(id: String): Post?
@@ -136,8 +170,40 @@ interface CommunityRepository {
     fun isMine(comment: Comment): Boolean = comment.authorId == CommunityUser.ME
 }
 
+/** 信息流的排序。 */
+enum class FeedSort(val label: String) {
+    SMART("综合"),
+    LATEST("最新"),
+    HOT("最热"),
+}
+
+/**
+ * 社区主页上的一个分类入口。[following] 是「关注」，[events] 是「漫展活动」，
+ * [topic] 不为空时是按话题分的那几个；三个都不是就是「推荐」。
+ */
+data class FeedCategory(
+    val label: String,
+    val following: Boolean = false,
+    val events: Boolean = false,
+    val topic: String? = null,
+) {
+    companion object {
+        val RECOMMEND = FeedCategory(label = "推荐")
+        val FOLLOWING = FeedCategory(label = "关注", following = true)
+        val EVENTS = FeedCategory(label = "漫展活动", events = true)
+    }
+}
+
 /** 信息流的筛选和搜索规则，都是纯函数，界面按需组合。 */
 object CommunityQueries {
+
+    /** 分类入口里话题的个数（推荐、关注、漫展活动之后）。 */
+    const val TOPIC_CATEGORIES = 3
+
+    /** 「综合」排序里新鲜度的满分，也是满分保持的时长（小时）。 */
+    const val FRESH_HOURS = 72
+
+    private const val HOUR = 3_600_000L
 
     /** 「关注」栏目：只看关注的人发的动态。 */
     fun following(posts: List<Post>, following: Set<String>): List<Post> =
@@ -151,6 +217,46 @@ object CommunityQueries {
 
     fun inTopic(posts: List<Post>, topic: String): List<Post> =
         posts.filter { topic in it.topics }
+
+    /**
+     * 给动态排序。「最新」按发布时间，「最热」按点赞数（一样的按时间），
+     * 「综合」是点赞数加新鲜度（见 [freshness]），再按时间。
+     */
+    fun sorted(posts: List<Post>, sort: FeedSort, now: Long = System.currentTimeMillis()): List<Post> = when (sort) {
+        FeedSort.LATEST -> posts.sortedByDescending { it.createdAt }
+        FeedSort.HOT -> posts.sortedWith(compareByDescending<Post> { it.likeCount }.thenByDescending { it.createdAt })
+        FeedSort.SMART -> posts.sortedWith(
+            compareByDescending<Post> { it.likeCount + freshness(it.createdAt, now) }
+                .thenByDescending { it.createdAt },
+        )
+    }
+
+    /** 新鲜度：刚发布是 [FRESH_HOURS] 分，之后每小时少 1 分，发布满三天是 0 分。 */
+    fun freshness(createdAt: Long, now: Long = System.currentTimeMillis()): Int =
+        ((FRESH_HOURS * HOUR - (now - createdAt)) / HOUR).toInt().coerceIn(0, FRESH_HOURS)
+
+    /** 某个分类里的动态：先按分类筛，再排序。「关注」要传入关注的人。 */
+    fun forCategory(
+        posts: List<Post>,
+        category: FeedCategory,
+        followed: Set<String> = emptySet(),
+        sort: FeedSort = FeedSort.SMART,
+        now: Long = System.currentTimeMillis(),
+    ): List<Post> {
+        val picked = when {
+            category.following -> following(posts, followed)
+            category.topic != null -> inTopic(posts, category.topic)
+            else -> posts
+        }
+        return sorted(picked, sort, now)
+    }
+
+    /**
+     * 社区主页的分类入口：推荐、关注、漫展活动，后面跟热门话题（[count] 个）。
+     */
+    fun categories(hotTopics: List<String>, count: Int = TOPIC_CATEGORIES): List<FeedCategory> =
+        listOf(FeedCategory.RECOMMEND, FeedCategory.FOLLOWING, FeedCategory.EVENTS) +
+            hotTopics.take(count.coerceAtLeast(0)).map { FeedCategory(label = it, topic = it) }
 
     /** 热门话题：按动态数量从多到少，数量相同的先出现的在前。 */
     fun hotTopics(posts: List<Post>, limit: Int = 8): List<String> = buildList {
@@ -188,6 +294,14 @@ object CommunityQueries {
         if (query.isEmpty()) return emptyList()
         return hotTopics(posts, Int.MAX_VALUE).filter { it.lowercase().contains(query) }
     }
+
+    /** 还没结束的活动，按开始时间从近到远。 */
+    fun upcomingEvents(events: List<CommunityEvent>, now: Long = System.currentTimeMillis()): List<CommunityEvent> =
+        events.filter { it.endAt >= now }.sortedWith(compareBy<CommunityEvent> { it.startAt }.thenBy { it.id })
+
+    /** 某一类型的活动，顺序同 [upcomingEvents]。 */
+    fun eventsOfKind(events: List<CommunityEvent>, kind: EventKind, now: Long = System.currentTimeMillis()): List<CommunityEvent> =
+        upcomingEvents(events, now).filter { it.kind == kind }
 
     /**
      * 拍摄示例：作者勾选了「同意用作拍摄示例」的动态里的照片，每张一条，沿用传入的先后顺序。

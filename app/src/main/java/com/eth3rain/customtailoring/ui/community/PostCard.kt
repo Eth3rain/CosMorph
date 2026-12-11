@@ -2,28 +2,22 @@ package com.eth3rain.customtailoring.ui.community
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -34,19 +28,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
+import com.eth3rain.customtailoring.domain.CommunityUser
 import com.eth3rain.customtailoring.domain.Post
-import com.eth3rain.customtailoring.ui.components.Avatar
-import java.io.File
+import com.eth3rain.customtailoring.ui.components.LocalImage
+import com.eth3rain.customtailoring.ui.theme.brandSurface
+import com.eth3rain.customtailoring.ui.theme.onBrandColor
 
 /** 动态作者在卡片上的显示信息。 */
 data class PostAuthor(
@@ -55,11 +46,18 @@ data class PostAuthor(
     val isMe: Boolean,
 )
 
+/** 作者怎么显示：本人用个人资料里的昵称和头像，其他人用社区里的资料。 */
+fun authorOf(authorId: String, nickname: String, avatarPath: String?, users: Map<String, CommunityUser>): PostAuthor {
+    if (authorId == CommunityUser.ME) return PostAuthor(nickname, avatarPath, isMe = true)
+    val user = users[authorId]
+    return PostAuthor(user?.nickname ?: "用户", user?.avatarPath, isMe = false)
+}
+
 /** 文字里的 `#话题`（包括微博式的 `#话题#`），用来上色。井号半角、全角都算：中文输入法打出来的常是全角的「＃」。 */
 private val topicSpan = Regex("[#＃][^#＃\\s]+[#＃]?")
 
 /**
- * 给动态文字上色：话题用主题色并加粗。
+ * 给动态文字上色：话题用辅色（玫粉）并加粗。
  * # 和后面的字之间加一个「禁止断行」符，换行时不会把 # 单独留在上一行。
  */
 fun postText(text: String, topicColor: Color): AnnotatedString = buildAnnotatedString {
@@ -76,56 +74,6 @@ fun postText(text: String, topicColor: Color): AnnotatedString = buildAnnotatedS
         copied = range.last + 1
     }
     append(text, copied, text.length)
-}
-
-/**
- * 一条动态的卡片：作者行、文字、配图、话题。
- * [trailing] 放在作者行右边（关注按钮），[footer] 放在卡片底部（点赞和评论栏）。
- * 点卡片本身是 [onOpen]；点头像或昵称是 [onOpenAuthor]；点话题标签是 [onTopic]。
- */
-@Composable
-fun PostCard(
-    post: Post,
-    author: PostAuthor,
-    timeLabel: String,
-    modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null,
-    footer: (@Composable () -> Unit)? = null,
-    onOpen: (() -> Unit)? = null,
-    onOpenAuthor: (() -> Unit)? = null,
-    onTopic: ((String) -> Unit)? = null,
-) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .let { if (onOpen != null) it.clickable(onClick = onOpen) else it },
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            AuthorRow(post, author, timeLabel, trailing, onOpenAuthor)
-            if (post.text.isNotBlank()) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = postText(post.text, MaterialTheme.colorScheme.primary),
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (post.imagePaths.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                PostImages(post.imagePaths)
-            }
-            if (post.topics.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                TopicChips(post.topics, onClick = onTopic)
-            }
-            if (footer != null) {
-                Spacer(Modifier.height(10.dp))
-                footer()
-            }
-        }
-    }
 }
 
 /** 点赞和评论栏：点赞数、评论数，评论数为 0 时只显示图标。 */
@@ -164,7 +112,7 @@ private fun ActionButton(
     emphasized: Boolean,
     onClick: () -> Unit,
 ) {
-    val tint = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val tint = if (emphasized) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier = Modifier
             .clip(MaterialTheme.shapes.extraLarge)
@@ -178,7 +126,7 @@ private fun ActionButton(
     }
 }
 
-/** 关注按钮：没关注时是醒目的「关注」，已关注变成描边的「已关注」，再点一下取消关注。 */
+/** 关注按钮：没关注时是粉紫渐变的「关注」，已关注变成描边的「已关注」，再点一下取消关注。 */
 @Composable
 fun FollowButton(
     following: Boolean,
@@ -193,78 +141,18 @@ fun FollowButton(
             shape = MaterialTheme.shapes.extraLarge,
         ) { Text("已关注", style = MaterialTheme.typography.labelLarge) }
     } else {
-        FilledTonalButton(
-            onClick = onClick,
-            modifier = modifier.height(32.dp),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-            shape = MaterialTheme.shapes.extraLarge,
-        ) {
-            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(2.dp))
-            Text("关注", style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
-
-@Composable
-private fun AuthorRow(
-    post: Post,
-    author: PostAuthor,
-    timeLabel: String,
-    trailing: (@Composable () -> Unit)?,
-    onOpenAuthor: (() -> Unit)?,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val authorModifier = Modifier
-            .clip(MaterialTheme.shapes.extraLarge)
-            .let { if (onOpenAuthor != null) it.clickable(onClick = onOpenAuthor) else it }
         Row(
-            modifier = authorModifier.weight(1f),
+            modifier = modifier
+                .height(32.dp)
+                .clip(MaterialTheme.shapes.extraLarge)
+                .brandSurface()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(author.avatarPath, author.nickname, size = 40.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        author.nickname,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (author.isMe) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "我",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clip(MaterialTheme.shapes.extraSmall)
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    buildString {
-                        append(timeLabel)
-                        if (post.isExample) append(" · 已授权用作拍摄示例")
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (trailing != null) {
-            Spacer(Modifier.width(8.dp))
-            trailing()
+            Icon(Icons.Outlined.Add, contentDescription = null, tint = onBrandColor(), modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(2.dp))
+            Text("关注", style = MaterialTheme.typography.labelLarge, color = onBrandColor())
         }
     }
 }
@@ -276,56 +164,35 @@ fun TopicChips(topics: List<String>, modifier: Modifier = Modifier, onClick: ((S
         modifier = modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        topics.forEach { topic ->
-            Text(
-                "#$topic",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(MaterialTheme.shapes.extraSmall)
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-                    .let { if (onClick != null) it.clickable { onClick(topic) }.padding(horizontal = 2.dp) else it }
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            )
-        }
+        topics.forEach { topic -> TopicPill(topic, onClick = onClick?.let { open -> { open(topic) } }) }
     }
 }
 
-/** 配图：一张放大显示，两张或四张两列，其余三列。 */
+/** 一个话题药丸：淡粉底、玫粉字。[onClick] 不为空时可以点进去看这个话题的动态。 */
 @Composable
-fun PostImages(paths: List<String>, modifier: Modifier = Modifier) {
-    val columns = when (paths.size) {
-        1 -> 1
-        2, 4 -> 2
-        else -> 3
-    }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        paths.chunked(columns).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                row.forEachIndexed { index, path ->
-                    val ratio = if (columns == 1) 1.34f else 1f
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current).data(File(path)).build(),
-                        contentDescription = "配图",
-                        modifier = Modifier
-                            .weight(1f)
-                            .aspectRatio(ratio)
-                            .clip(
-                                MaterialTheme.shapes.medium.copy(
-                                    topStart = if (index == 0) CornerSize(12.dp) else CornerSize(3.dp),
-                                    bottomStart = if (index == 0) CornerSize(12.dp) else CornerSize(3.dp),
-                                    topEnd = if (index == row.lastIndex) CornerSize(12.dp) else CornerSize(3.dp),
-                                    bottomEnd = if (index == row.lastIndex) CornerSize(12.dp) else CornerSize(3.dp),
-                                ),
-                            )
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        contentScale = ContentScale.Crop,
-                    )
-                }
-                // 最后一行不满时留出空位，图片才不会一张张变宽
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
+fun TopicPill(topic: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    Text(
+        text = "#$topic",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.secondary,
+        modifier = modifier
+            .clip(MaterialTheme.shapes.extraLarge)
+            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f))
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
+}
+
+/** 一排话题药丸，可以横向滑动。 */
+@Composable
+fun TopicPills(topics: List<String>, modifier: Modifier = Modifier, onTopic: (String) -> Unit) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        topics.forEach { topic -> TopicPill(topic) { onTopic(topic) } }
     }
 }
 
@@ -334,14 +201,12 @@ fun PostImages(paths: List<String>, modifier: Modifier = Modifier) {
 fun PostThumbs(paths: List<String>, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         paths.take(3).forEach { path ->
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(File(path)).build(),
-                contentDescription = null,
+            LocalImage(
+                path = path,
+                contentDescription = "配图",
                 modifier = Modifier
                     .size(64.dp)
-                    .clip(MaterialTheme.shapes.small)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentScale = ContentScale.Crop,
+                    .clip(MaterialTheme.shapes.small),
             )
         }
     }
