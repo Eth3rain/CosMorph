@@ -1,0 +1,16 @@
+argon2-cffi>=23.1,<26
+email-validator>=2.2,<3
+fastapi>=0.168,<1
+joblib==1.5.3
+mediapipe==1.4.0
+networkx>=3.2,<4
+numpy>=1.26,<3
+Pillow>=11.3,<13
+PyMySQL[rsa]>=1.1,<2
+python-multipart>=0.0.22,<1
+scipy>=1.14,<2
+tencentcloud-sdk-python-common==3.1.96
+tencentcloud-sdk-python-ims==3.1.96
+torch>=2.6,<3
+trimesh>=4.6,<5
+uvicorn>=0.30,<1
