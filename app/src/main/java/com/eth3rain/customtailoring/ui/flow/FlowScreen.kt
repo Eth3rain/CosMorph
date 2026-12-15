@@ -20,12 +20,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.PhotoCamera
@@ -35,19 +34,24 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eth3rain.customtailoring.data.local.PhotoStore
@@ -55,28 +59,47 @@ import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.EngineKind
 import com.eth3rain.customtailoring.domain.FlowCard
 import com.eth3rain.customtailoring.domain.FlowMessage
+import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.FlowProfile
 import com.eth3rain.customtailoring.domain.FlowRole
 import com.eth3rain.customtailoring.domain.FlowStage
 import com.eth3rain.customtailoring.export.ExportFormat
+import com.eth3rain.customtailoring.ui.ModelIdentitySheet
+import com.eth3rain.customtailoring.ui.ModelIdentityViewModel
 import com.eth3rain.customtailoring.ui.appViewModel
-import com.eth3rain.customtailoring.ui.components.BackTopBar
+import com.eth3rain.customtailoring.ui.components.BrandButton
+import com.eth3rain.customtailoring.ui.components.CHAT_AVATAR
 import com.eth3rain.customtailoring.ui.components.ChatBubble
+import com.eth3rain.customtailoring.ui.components.ChatHeader
 import com.eth3rain.customtailoring.ui.components.ChatInputBar
+import com.eth3rain.customtailoring.ui.components.ChatRoundKey
 import com.eth3rain.customtailoring.ui.components.ChatSuggestionChip
+import com.eth3rain.customtailoring.ui.components.Doodles
 import com.eth3rain.customtailoring.ui.components.EmptyState
 import com.eth3rain.customtailoring.ui.components.EngineBadge
 import com.eth3rain.customtailoring.ui.components.ErrorNotice
+import com.eth3rain.customtailoring.ui.components.ModelRow
 import com.eth3rain.customtailoring.ui.components.PhotoGrid
+import com.eth3rain.customtailoring.ui.components.UserRow
+import com.eth3rain.customtailoring.ui.components.WheelSheet
 import com.eth3rain.customtailoring.ui.components.actionLabel
 import com.eth3rain.customtailoring.ui.components.fixAction
+import com.eth3rain.customtailoring.ui.community.PageInk
+import com.eth3rain.customtailoring.ui.theme.brandBrush
+import com.eth3rain.customtailoring.ui.theme.onBrandColor
+import com.eth3rain.customtailoring.util.WheelNumber
 
 /**
- * 对话流程页：选完照片、通过合规检查之后，量体、制版、试穿、保存都在这里和大模型对话完成。
- * 顶部是阶段条，中间是对话，底部可以发文字、发图片。要进入下一步，用户自己说「下一步」，或者点模型给的快捷回复。
+ * 对话流程页，版式和首页是一套：顶栏是粉紫渐变（返回、居中的模块名、右边的大模型头像），环节做在渐变上的一枚分段胶囊里；
+ * 模型的话是白色的圆角卡片、带着模型的头像和名字，用户的话是粉紫渐变的气泡、带着自己的头像；回复下面的数据卡是白色的圆角卡片；
+ * 最底下是圆角的输入条。
+ * 新的记录一次只做一个模块（量体、制版、试穿，见 [FlowModule]）：标题是模块名，顶部的阶段条只列这个模块的环节，
+ * 做完后输入栏上面出现「去试穿」。拆开之前的记录没有模块，一段对话从资料走到保存。
+ * 中间是对话，底部可以发文字、发图片。要进入下一环节，用户自己说「下一步」，或者点模型给的快捷回复。
  * 回复下面的数据卡在 [FlowCards] 里；制版数据卡和展开图在 [PatternCard]。
  * [onSketch] 打开勾勒页：用户自己画个大概，再由大模型按图和文字来制版。
+ * [onOpenFlow] 打开另一条记录的对话：点「去试穿」时，下一段对话是新的一条记录。
  */
 @Composable
 fun FlowScreen(
@@ -84,9 +107,20 @@ fun FlowScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     onSketch: () -> Unit,
+    onOpenFlow: (String) -> Unit,
 ) {
     val vm: FlowViewModel = appViewModel(key = "flow/$recordId") { FlowViewModel(it, recordId) }
     val state by vm.state.collectAsStateWithLifecycle()
+    // 大模型的头像和名字（设置里的「模型头像与名字」）
+    val identityVm: ModelIdentityViewModel = appViewModel(key = "modelIdentity") { ModelIdentityViewModel(it) }
+    val identity by identityVm.settings.collectAsStateWithLifecycle()
+    var showIdentity by rememberSaveable { mutableStateOf(false) }
+    // 数据卡上点了哪个数字：不为空时下面弹出滚轮面板（见 [WheelSheet]）。面板挂在页面上，不挂在对话列表的某一条里
+    var tuning by remember { mutableStateOf<WheelNumber?>(null) }
+
+    LaunchedEffect(vm) {
+        vm.opened.collect { onOpenFlow(it) }
+    }
 
     var pendingCapture by remember { mutableStateOf<PhotoStore.CaptureTarget?>(null) }
 
@@ -111,105 +145,143 @@ fun FlowScreen(
         }
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .imePadding(),
-    ) {
-        BackTopBar(title = "量体制版", onBack = onBack)
-
-        when {
-            !state.loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-
-            state.missing -> EmptyState(
-                icon = Icons.Outlined.SmartToy,
-                title = "记录不存在",
-                subtitle = "它可能已经被删除",
-                modifier = Modifier.fillMaxWidth(),
-                actionLabel = "返回",
-                onAction = onBack,
+    PageInk {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .imePadding(),
+        ) {
+            // 记录读完之前不写标题：它是模块名，读错了再改会闪一下
+            ChatHeader(
+                title = if (state.loaded) state.module?.label ?: "量体制版" else "",
+                avatarPath = identity.modelAvatar,
+                onBack = onBack,
+                onOpenIdentity = { showIdentity = true },
+                // 阶段条只列这个模块的环节；拆开之前的整段对话列全部
+                below = {
+                    if (state.loaded && !state.missing) {
+                        StageCapsule(stage = state.stage, stages = state.module?.stages ?: FlowStage.entries)
+                    }
+                },
             )
 
-            else -> {
-                StageBar(state.stage, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-
-                val reason = state.unavailableReason
-                if (reason != null) {
-                    ErrorNotice(
-                        text = "$reason，暂时不能开始对话。可以填写量体服务地址，或者打开演示模式。",
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        actionLabel = state.unavailableAction?.let(::actionLabel),
-                        onAction = { fixAction(state.unavailableAction, onOpenSettings) },
-                    )
-                } else if (state.gatewayKind != null) {
-                    Row(
-                        Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        EngineBadge(state.gatewayKind!!)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            when {
-                                state.usedDemo -> "当前是内置的演示对话"
-                                state.gatewayKind == EngineKind.SAMPLE -> "固定流程 · 结果来自内置的后端样例"
-                                else -> "回答由量体服务生成"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            when {
+                !state.loaded -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
                 }
 
-                Conversation(
-                    state = state,
-                    modifier = Modifier.weight(1f),
-                    onSuggestion = vm::send,
-                    onRetry = vm::retry,
-                    onSaveProfile = vm::saveProfile,
-                    onPickImage = onPickImage,
-                    onSketch = onSketch,
-                    onExport = { format -> exporters[format]?.invoke() },
+                state.missing -> EmptyState(
+                    icon = Icons.Outlined.SmartToy,
+                    title = "记录不存在",
+                    subtitle = "它可能已经被删除",
+                    modifier = Modifier.fillMaxWidth(),
+                    actionLabel = "返回",
+                    onAction = onBack,
                 )
 
-                ChatInputBar(
-                    value = state.input,
-                    onValueChange = vm::setInput,
-                    onSend = { vm.send(state.input) },
-                    enabled = !state.busy,
-                    placeholder = "说说你的想法",
-                    leading = {
-                        AttachMenu(
-                            enabled = !state.busy,
-                            // 勾勒是定款式的一种方式，只在制版阶段显示；版型是后端直接给的时款式改不了，不给这个入口
-                            showSketch = state.stage == FlowStage.PATTERN && state.pattern?.artifacts == null,
-                            onPick = onPickImage,
-                            onSketch = onSketch,
-                            onCapture = {
-                                val target = vm.newCaptureTarget()
-                                pendingCapture = target
-                                camera.launch(target.uri)
-                            },
+                else -> {
+                    val reason = state.unavailableReason
+                    if (reason != null) {
+                        ErrorNotice(
+                            text = "$reason，暂时不能开始对话。可以填写量体服务地址，或者打开演示模式。",
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            actionLabel = state.unavailableAction?.let(::actionLabel),
+                            onAction = { fixAction(state.unavailableAction, onOpenSettings) },
                         )
-                    },
-                )
+                    } else if (state.gatewayKind != null) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            EngineBadge(state.gatewayKind!!)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                when {
+                                    state.usedDemo -> "当前是内置的演示对话"
+                                    state.gatewayKind == EngineKind.SAMPLE -> "固定流程 · 结果来自内置的后端样例"
+                                    else -> "回答由量体服务生成"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Conversation(
+                        state = state,
+                        modelName = identity.modelName,
+                        modelAvatar = identity.modelAvatar,
+                        modifier = Modifier.weight(1f),
+                        onSuggestion = vm::send,
+                        onRetry = vm::retry,
+                        onSaveProfile = vm::saveProfile,
+                        onPickImage = onPickImage,
+                        onSketch = onSketch,
+                        onTune = { tuning = it },
+                        onExport = { format -> exporters[format]?.invoke() },
+                    )
+
+                    // 量体、制版一出来就做完了：输入栏上面给出接着做的按钮（都是去试穿）。试穿要说「下一步」才到保存，由模型带着走
+                    val finished = remember(state.module, state.measurements, state.pattern) {
+                        state.module?.takeIf { it != FlowModule.TRYON && it.isFinished(state.toFlowState()) }
+                    }
+                    if (finished != null) {
+                        FinishedBar(module = finished, starting = state.startingNext, onGo = vm::goToNextModule)
+                    }
+
+                    // 定衣服的两种方式（发参考图、自己勾勒）出现在制版，也出现在试穿还没有衣服的时候；
+                    // 版型是后端直接给的时款式改不了，不给这个入口
+                    val choosingGarment = state.stage == FlowStage.PATTERN ||
+                        (state.module == FlowModule.TRYON && state.stage == FlowStage.TRYON && state.pattern == null)
+
+                    ChatInputBar(
+                        value = state.input,
+                        onValueChange = vm::setInput,
+                        onSend = { vm.send(state.input) },
+                        enabled = !state.busy,
+                        placeholder = "说说你的想法",
+                        leading = {
+                            AttachMenu(
+                                enabled = !state.busy,
+                                showSketch = choosingGarment && state.pattern?.artifacts == null,
+                                onPick = onPickImage,
+                                onSketch = onSketch,
+                                onCapture = {
+                                    val target = vm.newCaptureTarget()
+                                    pendingCapture = target
+                                    camera.launch(target.uri)
+                                },
+                            )
+                        },
+                    )
+                }
             }
         }
+    }
+
+    if (showIdentity) {
+        ModelIdentitySheet(onDismiss = { showIdentity = false })
+    }
+
+    // 调好了就把那句「肩宽改为 43 厘米」当作用户说的话发出去，卡片随模型的回复更新。没调过数就只是关掉，不去打扰模型
+    tuning?.let { number ->
+        WheelSheet(
+            number = number,
+            onDismiss = { tuning = null },
+            onPick = { index -> if (index != number.index) vm.send(number.sentence(index)) },
+        )
     }
 }
 
 /**
- * 输入栏左边的附件按钮。相册、拍照和自己勾勒收在一个菜单里，把宽度留给输入框。
- * 勾勒是定款式的一种方式，只在制版阶段显示。
+ * 输入栏左边的附件按钮（涂鸦的加号）。相册、拍照和自己勾勒收在一个菜单里，把宽度留给输入框。
+ * 勾勒是定衣服的一种方式，只在制版、以及试穿还没有衣服时显示。
  */
 @Composable
 private fun AttachMenu(enabled: Boolean, showSketch: Boolean, onPick: () -> Unit, onCapture: () -> Unit, onSketch: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, enabled = enabled) {
-            Icon(Icons.Outlined.AddCircleOutline, contentDescription = "添加图片")
-        }
+        ChatRoundKey(icon = Doodles.plus, enabled = enabled, onClick = { open = true }, contentDescription = "添加图片")
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
                 text = { Text("从相册选图") },
@@ -242,6 +314,45 @@ private fun AttachMenu(enabled: Boolean, showSketch: Boolean, onPick: () -> Unit
 }
 
 /**
+ * 量体、制版做完后，输入栏上面的一条：白色的圆角卡片，写着结果已经存下来了，右边是渐变的「去试穿」。
+ * [starting] 是正在开出下一段对话。
+ */
+@Composable
+private fun FinishedBar(module: FlowModule, starting: Boolean, onGo: () -> Unit) {
+    val measuring = module == FlowModule.MEASURE
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Row(
+            Modifier.padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (measuring) "量体完成，已存为体型" else "版型已保存",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    if (measuring) "以后制版和试穿都能反复用" else "制版数据在上方，可以导出",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            // 「去试穿」
+            BrandButton(text = module.next?.let { "去${it.label}" } ?: "", onClick = onGo, enabled = !starting, busy = starting)
+        }
+    }
+}
+
+/**
  * 系统的「保存到」：返回的是用户选的位置，对话框里预先填的名字由 [fileName] 给出（没有可存的数据时是 null，不弹对话框）。
  * 用户可能过一会儿才点保存，所以把弹出去的那个名字记下来，连同位置一起交给 [onCreated]。
  */
@@ -263,12 +374,16 @@ private fun rememberExporter(format: ExportFormat, onCreated: (Uri, String) -> U
 @Composable
 private fun Conversation(
     state: FlowUiState,
+    modelName: String,
+    modelAvatar: String?,
     modifier: Modifier = Modifier,
     onSuggestion: (String) -> Unit,
     onRetry: () -> Unit,
     onSaveProfile: () -> Unit,
     onPickImage: () -> Unit,
     onSketch: () -> Unit,
+    /** 点了数据卡上的一个数字：打开滚轮。 */
+    onTune: (WheelNumber) -> Unit,
     onExport: (ExportFormat) -> Unit,
 ) {
     val listState = rememberLazyListState()
@@ -292,8 +407,17 @@ private fun Conversation(
     }
     // 保存卡只挂在保存环节最后一条说完的回复上，只留一张：之后在对话里继续改衣服，新的回复不会再长出第二张。
     // 模型列出过格式就用它列的；一次都没列过时给出全部四种，全部完成后总有地方可以保存。
-    val saveHost = if (state.stage == FlowStage.DONE) tryOnHost else null
+    // 制版模块出了版型就做完了：保存卡挂在给出这一版的那条回复上，同样能导出。
+    val saveHost = when {
+        state.stage == FlowStage.DONE -> tryOnHost
+        state.module == FlowModule.PATTERN && state.pattern != null -> lastPattern
+        else -> null
+    }
     val saveFormats = state.exports.ifEmpty { ExportFormat.entries.map { it.key } }
+    // 试穿模块不摆制版数据卡：衣服穿在三维人体上就看得到了。试穿不依赖制版，这里不显示制版数据
+    val patternCard = state.module != FlowModule.TRYON
+    // 定衣服的两种方式（发参考图、自己勾勒）挂在制版阶段、以及试穿还没有衣服时最后一条回复上
+    val choosing = state.stage == FlowStage.PATTERN || (state.stage == FlowStage.TRYON && state.pattern == null)
     // 资料卡在资料阶段固定挂在最后一条回复下面（模型没给资料卡时也能直接填写），之后只留最后给出的那张
     val lastProfile = if (state.stage == FlowStage.INFO) {
         lastReply
@@ -305,12 +429,17 @@ private fun Conversation(
         profile = state.profile,
         userProfile = state.userProfile,
         profileEditable = state.stage == FlowStage.INFO,
+        // 模型在回话时先不能调：数还在变，等它说完再调
+        measureEditable = state.stage == FlowStage.MEASURE && !state.busy,
         onSuggestion = onSuggestion,
         onRetry = onRetry,
         onSaveProfile = onSaveProfile,
         patternEditable = state.stage == FlowStage.PATTERN,
+        // 制版这一步和试穿这一步都能改衣服上的数
+        sizeEditable = (state.stage == FlowStage.PATTERN || state.stage == FlowStage.TRYON) && !state.busy,
         onPickImage = onPickImage,
         onSketch = onSketch,
+        onTune = onTune,
         onExport = onExport,
         exporting = state.exporting,
         exportNotice = state.exportNotice,
@@ -320,19 +449,26 @@ private fun Conversation(
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(state.messages, key = { it.id }) { message ->
+        itemsIndexed(state.messages, key = { _, message -> message.id }) { index, message ->
+            // 模型连着说几句时，只有第一句上面写名字
+            val firstOfRun = index == 0 || state.messages[index - 1].role != FlowRole.ASSISTANT
             MessageItem(
                 message = message,
+                modelName = modelName,
+                modelAvatar = modelAvatar,
+                showName = firstOfRun,
+                userAvatar = state.userProfile.avatarPath,
+                userName = state.userProfile.displayName,
                 withSuggestions = !state.busy && message.id == lastReply,
                 // 完整显示的卡片上是当前最新的数据
                 profileModule = state.profile.takeIf { message.id == lastProfile && message.role == FlowRole.ASSISTANT },
                 measureModule = state.measurements.takeIf { message.id == lastMeasurements },
-                patternModule = state.pattern.takeIf { message.id == lastPattern && message.role == FlowRole.ASSISTANT },
-                // 定款式的两种方式只挂在制版阶段最后一条回复上
-                patternActions = state.stage == FlowStage.PATTERN && message.id == lastReply,
+                patternModule = state.pattern.takeIf { message.id == lastPattern && message.role == FlowRole.ASSISTANT && patternCard },
+                patternActions = choosing && message.id == lastReply,
+                patternCard = patternCard,
                 body = state.measurements,
                 tryOn = state.pattern.takeIf { message.id == tryOnHost },
                 save = saveFormats.takeIf { message.id == saveHost && message.role == FlowRole.ASSISTANT },
@@ -345,6 +481,12 @@ private fun Conversation(
 @Composable
 private fun MessageItem(
     message: FlowMessage,
+    modelName: String,
+    modelAvatar: String?,
+    /** 模型连着说的几句里，是不是第一句（名字只写在它上面）。 */
+    showName: Boolean,
+    userAvatar: String?,
+    userName: String,
     withSuggestions: Boolean,
     /** 该完整显示资料卡的那条回复拿到当前的资料，其它回复拿到 null。 */
     profileModule: FlowProfile?,
@@ -352,8 +494,10 @@ private fun MessageItem(
     measureModule: BodyMeasurements?,
     /** 该完整显示制版数据卡的那条回复拿到当前的制版数据，其它回复拿到 null。 */
     patternModule: FlowPattern?,
-    /** 在这条回复上给出定款式的两种方式。 */
+    /** 在这条回复上给出定衣服的两种方式。 */
     patternActions: Boolean,
+    /** 这段对话里摆不摆制版数据卡（试穿模块不摆）。 */
+    patternCard: Boolean,
     /** 当前的量体数据，画展开图和三维试穿用。 */
     body: BodyMeasurements?,
     /** 该挂三维试穿卡的那条回复拿到当前的制版数据，其它回复拿到 null。 */
@@ -367,42 +511,54 @@ private fun MessageItem(
             Text(
                 message.text,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .clip(MaterialTheme.shapes.extraLarge)
-                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             )
         }
 
-        FlowRole.USER -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        FlowRole.USER -> UserRow(avatarPath = userAvatar, name = userName) {
             if (message.text.isNotBlank()) ChatBubble(text = message.text, fromUser = true)
             if (message.imagePaths.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
                 PhotoGrid(message.imagePaths)
             }
         }
 
-        FlowRole.ASSISTANT -> Column(Modifier.fillMaxWidth()) {
-            if (message.text.isNotBlank() || message.streaming) {
-                ChatBubble(
-                    text = message.text,
-                    fromUser = false,
-                    streaming = message.streaming,
-                    error = message.error,
-                )
+        FlowRole.ASSISTANT -> Column(
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val hasText = message.text.isNotBlank() || message.streaming || message.error
+            if (hasText) {
+                ModelRow(avatarPath = modelAvatar, name = modelName, showName = showName) {
+                    if (message.text.isNotBlank() || message.streaming) {
+                        ChatBubble(
+                            text = message.text,
+                            fromUser = false,
+                            streaming = message.streaming,
+                            error = message.error,
+                        )
+                    }
+                    if (message.error) {
+                        Spacer(Modifier.height(4.dp))
+                        OutlinedButton(onClick = context.onRetry) { Text("重试") }
+                    }
+                }
             }
             val card = message.card
             // 卡里的格式列表不算内容：保存卡只挂在保存环节的最后一条回复上（[save]）
-            val hasCard = card != null && (card.profile != null || card.measurements != null || card.pattern != null)
+            val hasCard = card != null && (card.profile != null || card.measurements != null || (patternCard && card.pattern != null))
             val hasActions = patternActions && patternModule == null
             if (!message.streaming && !message.error && (hasCard || profileModule != null || patternModule != null || tryOn != null || save != null || hasActions)) {
-                Spacer(Modifier.height(8.dp))
+                // 数据卡比气泡宽（三维人体、规格表），所以不缩进到头像后面，铺满一行
                 FlowCardView(
                     card = card ?: FlowCard(),
                     profile = profileModule,
                     measurements = measureModule,
                     pattern = patternModule,
+                    patternCard = patternCard,
                     body = body,
                     tryOn = tryOn,
                     save = save,
@@ -412,15 +568,12 @@ private fun MessageItem(
                     context = context,
                 )
             }
-            if (message.error) {
-                Spacer(Modifier.height(6.dp))
-                OutlinedButton(onClick = context.onRetry) { Text("重试") }
-            }
             if (withSuggestions && message.suggestions.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        // 和气泡的左边对齐（让出头像那一列）
+                        .padding(start = CHAT_AVATAR + 8.dp)
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -433,44 +586,58 @@ private fun MessageItem(
     }
 }
 
-/** 顶部的阶段条：资料 · 量体 · 制版 · 试穿 · 保存。 */
+/**
+ * 顶部的环节：资料 · 量体 · 制版 · 试穿 · 保存，做在顶栏渐变上的一枚分段胶囊里。[stages] 是这段对话会走的环节，只做某个模块的对话只列它自己的。
+ * 走到的那一环是粉紫渐变；走过的前面带一个勾；还没到的字淡一些。
+ */
 @Composable
-private fun StageBar(stage: FlowStage, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        FlowStage.entries.forEach { item ->
+private fun StageCapsule(stage: FlowStage, stages: List<FlowStage>, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    // 亮色主题的渐变浅，轨道用半透明的白；暗色主题的渐变深，换成半透明的黑
+    val dark = scheme.background.luminance() < 0.5f
+    val ink = scheme.onBackground
+    val brush = brandBrush(saturated = true)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .clip(CircleShape)
+            .background(if (dark) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.55f))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        stages.forEach { item ->
             val current = item == stage
             val done = item.ordinal < stage.ordinal
-            val background = when {
-                current -> MaterialTheme.colorScheme.primary
-                done -> MaterialTheme.colorScheme.primaryContainer
-                else -> MaterialTheme.colorScheme.surfaceContainerHigh
-            }
-            val foreground = when {
-                current -> MaterialTheme.colorScheme.onPrimary
-                done -> MaterialTheme.colorScheme.onPrimaryContainer
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
-            }
             Row(
                 Modifier
                     .weight(1f)
-                    .clip(MaterialTheme.shapes.extraLarge)
-                    .background(background)
-                    .padding(vertical = 6.dp),
+                    .height(30.dp)
+                    .clip(CircleShape)
+                    .then(if (current) Modifier.background(brush) else Modifier),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (done) {
                     Icon(
                         Icons.Outlined.Check,
-                        contentDescription = null,
-                        tint = foreground,
-                        modifier = Modifier
-                            .size(14.dp)
-                            .background(foreground.copy(alpha = 0.15f), CircleShape),
+                        contentDescription = "已完成",
+                        tint = scheme.primary,
+                        modifier = Modifier.size(14.dp),
                     )
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(3.dp))
                 }
-                Text(item.label, style = MaterialTheme.typography.labelMedium, color = foreground)
+                Text(
+                    item.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+                    color = when {
+                        current -> onBrandColor()
+                        done -> ink
+                        else -> ink.copy(alpha = 0.6f)
+                    },
+                    maxLines = 1,
+                )
             }
         }
     }

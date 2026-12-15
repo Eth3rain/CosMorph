@@ -1,14 +1,22 @@
 package com.eth3rain.customtailoring.data.local
 
 import com.eth3rain.customtailoring.di.AppJson
+import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.FlowMessage
+import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.domain.FlowPattern
+import com.eth3rain.customtailoring.domain.FlowProfile
 import com.eth3rain.customtailoring.domain.FlowRole
+import com.eth3rain.customtailoring.domain.FlowStage
 import com.eth3rain.customtailoring.domain.FlowState
+import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.PatternSource
 import com.eth3rain.customtailoring.domain.PatternSpec
+import com.eth3rain.customtailoring.domain.Sex
 import com.eth3rain.customtailoring.domain.TailoringRecord
+import com.eth3rain.customtailoring.domain.UserProfile
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -82,5 +90,53 @@ class RecordRepositoryTest {
         repository.delete("a")
 
         assertTrue(outside.exists())
+    }
+
+    @Test
+    fun `new records belong to measuring and another module starts from an existing record`() = runTest {
+        val (repository, _) = repository()
+        val measured = BodyMeasurements(mapOf(MeasureId.HEIGHT to 170.0, MeasureId.CHEST to 92.0))
+        val profile = FlowProfile(sex = Sex.FEMALE, heightCm = 170.0, weightKg = 65.0, confirmed = true)
+
+        val body = repository.create()
+        assertEquals(FlowModule.MEASURE, body.module)
+
+        val saved = repository.save(body.copy(flow = FlowState(stage = FlowStage.MEASURE, profile = profile, measurements = measured)))
+        val started = repository.startModule(FlowModule.PATTERN, saved.id, UserProfile())!!
+
+        assertEquals(FlowModule.PATTERN, started.module)
+        assertEquals(saved.id, started.sourceId)
+        assertEquals(FlowStage.PATTERN, started.flow?.stage)
+        assertEquals(measured, started.flow?.measurements)
+        assertNull(started.flow?.pattern)
+        // 存下来了，重新读出来还在
+        assertEquals(FlowModule.PATTERN, repository.get(started.id)?.module)
+        assertEquals(saved.id, repository.get(started.id)?.sourceId)
+        // 原来那条没被改动
+        assertEquals(FlowModule.MEASURE, repository.get(saved.id)?.module)
+    }
+
+    @Test
+    fun `a module cannot start from a record that is gone or lacks the data`() = runTest {
+        val (repository, _) = repository()
+        val photosOnly = repository.save(TailoringRecord(id = "photos", createdAt = 1, module = FlowModule.MEASURE))
+
+        assertNull(repository.startModule(FlowModule.PATTERN, "photos", UserProfile()))
+        // 体型没有版型，拿去试穿不了
+        assertNull(repository.startModule(FlowModule.TRYON, photosOnly.id, UserProfile()))
+        assertNull(repository.startModule(FlowModule.PATTERN, "deleted", UserProfile()))
+    }
+
+    @Test
+    fun `records saved before the split have no module`() = runTest {
+        val (repository, files) = repository()
+        // 拆开之前存下的文件：没有 module，也没有 sourceId
+        File(files, "records/old.json").writeText("""{"id":"old","createdAt":1,"updatedAt":1,"name":"old"}""")
+
+        repository.ensureLoaded()
+
+        val old = repository.get("old")!!
+        assertNull(old.module)
+        assertNull(old.sourceId)
     }
 }

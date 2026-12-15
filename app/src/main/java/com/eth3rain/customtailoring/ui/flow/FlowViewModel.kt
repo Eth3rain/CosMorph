@@ -13,6 +13,7 @@ import com.eth3rain.customtailoring.domain.FlowBlock
 import com.eth3rain.customtailoring.domain.FlowCard
 import com.eth3rain.customtailoring.domain.FlowEvent
 import com.eth3rain.customtailoring.domain.FlowMessage
+import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.domain.FlowProfile
 import com.eth3rain.customtailoring.domain.FlowRequest
 import com.eth3rain.customtailoring.domain.FlowRole
@@ -23,6 +24,7 @@ import com.eth3rain.customtailoring.domain.FlowRules
 import com.eth3rain.customtailoring.domain.PatternSource
 import com.eth3rain.customtailoring.domain.TailoringGateway
 import com.eth3rain.customtailoring.domain.UserProfile
+import com.eth3rain.customtailoring.domain.holdsGarment
 import com.eth3rain.customtailoring.export.ExportData
 import com.eth3rain.customtailoring.export.ExportFiles
 import com.eth3rain.customtailoring.export.ExportFormat
@@ -32,10 +34,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,6 +72,14 @@ data class FlowUiState(
     /** 最近一次导出的结果：成功了是存下来的文件名，失败了是原因。 */
     val exportNotice: String? = null,
     val exportFailed: Boolean = false,
+    /** 这条记录属于哪个模块（量体、制版、试穿）。拆开之前的整段对话没有模块，从头走到尾。 */
+    val module: FlowModule? = null,
+    /** 制版、试穿用的那条记录叫什么（体型、版型的名字），开头那句话说出来。 */
+    val sourceName: String? = null,
+    /** 那条记录是一个版型（从制版接着去试穿）；只拿着体型进来时为假。 */
+    val sourceGarment: Boolean = false,
+    /** 正在开出下一段对话（「去试穿」）。 */
+    val startingNext: Boolean = false,
 ) {
     /** 存进记录、发给模型的状态：不带出错的提示，也不带还在输出中的那一条。 */
     fun toFlowState(): FlowState = FlowState(
@@ -80,8 +93,9 @@ data class FlowUiState(
 }
 
 /**
- * 对话流程页的状态机。选完照片、通过检查之后进来，和大模型一问一答地完成
- * 资料 → 量体 → 制版 → 试穿 → 保存。每一轮的把关规则在 [FlowRules]，这里只负责调度和存盘。
+ * 对话流程页的状态机。选完照片、通过检查之后进来，和大模型一问一答地做完一段对话：
+ * 拆开之前的记录从资料 → 量体 → 制版 → 试穿 → 保存一路走完；新的记录只做一个模块（量体、制版、试穿，见 [FlowModule]）自己的环节。
+ * 每一轮的把关规则在 [FlowRules]，这里只负责调度和存盘。
  */
 class FlowViewModel(
     private val container: AppContainer,
@@ -90,6 +104,10 @@ class FlowViewModel(
 
     private val _state = MutableStateFlow(FlowUiState())
     val state: StateFlow<FlowUiState> = _state.asStateFlow()
+
+    /** 开出了下一段对话时发出它的记录编号，页面跳过去。 */
+    private val _opened = Channel<String>(Channel.BUFFERED)
+    val opened: Flow<String> = _opened.receiveAsFlow()
 
     private var photos: List<String> = emptyList()
 
@@ -122,6 +140,11 @@ class FlowViewModel(
         }
         photos = record.photoPaths
         demoData = record.demoData
+        val module = record.module
+        // 用的是哪个体型、哪个版型：来源记录还在时才说得出是哪一个。起过名字时说名字，它是一个版型时说「版型」
+        val source = record.sourceId?.let { container.records.get(it) }
+        val sourceName = source?.name?.takeIf { name -> name.isNotBlank() }
+        val sourceGarment = source?.holdsGarment() == true
         val saved = record.flow
         if (saved == null || saved.messages.isEmpty()) {
             // 新开始一次对话：资料先带上这条记录的辅助信息（旧版本量体时填的），缺的项再用「我的 → 个人资料」里填过的
@@ -136,8 +159,11 @@ class FlowViewModel(
                 pattern = saved?.pattern,
                 exports = saved?.exports.orEmpty(),
                 userProfile = container.profile.current(),
+                module = module,
+                sourceName = sourceName,
+                sourceGarment = sourceGarment,
             )
-            deliver(FlowMessage(nextId++, FlowRole.USER, FlowRequest.OPENING))
+            deliver(FlowMessage(nextId++, FlowRole.USER, opening))
         } else {
             nextId = saved.messages.maxOf { it.id } + 1
             // 上次没等到回复的那一句还能重试
@@ -153,16 +179,60 @@ class FlowViewModel(
                 exports = saved.exports,
                 messages = saved.messages,
                 userProfile = container.profile.current(),
+                module = module,
+                sourceName = sourceName,
+                sourceGarment = sourceGarment,
             )
         }
     }
+
+    /** 进这段对话时说的第一句话，按模块来；试穿还看有没有带着版型。拆开之前的整段对话是 [FlowRequest.OPENING]。 */
+    private val opening: String
+        get() {
+            val current = _state.value
+            return current.module?.opening(withGarment = current.pattern != null) ?: FlowRequest.OPENING
+        }
 
     fun setInput(value: String) = _state.update { it.copy(input = value) }
 
     fun send(raw: String) {
         val text = raw.trim()
         if (text.isEmpty() || _state.value.busy) return
+        val current = _state.value
+        // 量体、制版已经做完，用户又说「下一步」：页面直接告诉他去哪，不问模型
+        val notice = current.module?.noticeWhenDone(text, current.toFlowState())
+        if (notice != null) {
+            _state.update {
+                it.copy(messages = it.messages + FlowMessage(nextId++, FlowRole.NOTICE, notice), input = "")
+            }
+            viewModelScope.launch { persist(_state.value.toFlowState()) }
+            return
+        }
         deliver(FlowMessage(nextId++, FlowRole.USER, text))
+    }
+
+    /**
+     * 量体做完、制版做完点「去试穿」：用这条记录开出试穿的对话，开出来后页面跳过去。
+     * 从制版接着去的把做好的版型一起带过去，一进来就穿着这件衣服；量体做完去的还没有衣服，进去再定。
+     * 先把现在的结果存盘，开新记录时才拿得到。
+     */
+    fun goToNextModule() {
+        val current = _state.value
+        val next = current.module?.next ?: return
+        if (current.busy || current.startingNext) return
+        _state.update { it.copy(startingNext = true) }
+        viewModelScope.launch {
+            persist(current.toFlowState())
+            val started = container.records.startModule(next, recordId, container.profile.current(), keepGarment = true)
+            _state.update { it.copy(startingNext = false) }
+            if (started != null) {
+                _opened.send(started.id)
+            } else {
+                _state.update {
+                    it.copy(messages = it.messages + FlowMessage(nextId++, FlowRole.NOTICE, "没能接着做：这条记录里没有量体数据。"))
+                }
+            }
+        }
     }
 
     /** 把上一句再发一遍。 */
@@ -274,7 +344,7 @@ class FlowViewModel(
     fun addSketch(bitmap: Bitmap, text: String) {
         viewModelScope.launch {
             // 存盘不在半路被打断：存了一半又拿不到路径，会留下没人引用的文件
-            val path = withContext(Dispatchers.IO + NonCancellable) { container.photos.savePng(bitmap, "sketch") }
+            val path = withContext(Dispatchers.IO + NonCancellable) { container.photos.savePng(bitmap, PhotoStore.SKETCH_PREFIX) }
             try {
                 _state.first { !it.busy }
             } catch (e: CancellationException) {
@@ -317,7 +387,7 @@ class FlowViewModel(
                             // 没有模型可用时把这一问一答都收回来，输入框里的字留着
                             messages = it.messages.filterNot { message -> message.id == pending.id || message.id == user.id },
                             busy = false,
-                            input = if (user.text == FlowRequest.OPENING || user.imagePaths.isNotEmpty()) "" else user.text,
+                            input = if (user.text == opening || user.imagePaths.isNotEmpty()) "" else user.text,
                             unavailableReason = resolved.reason,
                             unavailableAction = resolved.action,
                         )
@@ -341,6 +411,9 @@ class FlowViewModel(
             history = history,
             message = user,
             blocked = blocked.also { blocked = null },
+            module = before.module,
+            sourceName = before.sourceName,
+            sourceGarment = before.sourceGarment,
         )
         var block: FlowBlock? = null
 
@@ -384,8 +457,10 @@ class FlowViewModel(
         var next = FlowRules.apply(base, data)
         var notice: String? = null
         val requested = data.stage
+        val module = _state.value.module
         if (requested != null && requested != next.stage) {
-            when (val verdict = FlowRules.check(next.stage, requested, next, user.text)) {
+            // 模块只做到自己的最后一个环节为止；没有模块的整段对话一直到保存
+            when (val verdict = FlowRules.check(next.stage, requested, next, user.text, limit = module?.end ?: FlowStage.DONE)) {
                 is FlowRules.Advance.Allowed -> next = next.copy(stage = verdict.stage)
                 is FlowRules.Advance.Blocked -> {
                     notice = verdict.userReason

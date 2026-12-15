@@ -4,6 +4,7 @@ import com.eth3rain.customtailoring.domain.Anthropometry
 import com.eth3rain.customtailoring.domain.CollarType
 import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.FlowBlock
+import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.FlowProfile
 import com.eth3rain.customtailoring.domain.FlowRules
@@ -22,9 +23,10 @@ import com.eth3rain.customtailoring.util.Formats
 import kotlin.math.round
 
 /**
- * 演示对话的剧本：没有接真实大模型时，按阶段把整个流程演一遍。
+ * 演示对话的剧本：没有接真实大模型时，按阶段把流程演一遍。
  * 只认几种固定的说法（「下一步」「采用」「肩宽 44」「袖子剪短 2 厘米」……），
  * 数据是按经验公式算的演示数据，不代表任何测量精度。
+ * 一段对话可以走完全部环节（拆开之前的记录），也可以只做一个模块（量体、制版、试穿）自己的环节。
  */
 object DemoFlow {
 
@@ -38,8 +40,21 @@ object DemoFlow {
     /**
      * [images] 是这一句带了几张图（参考图或勾勒图）。
      * [advanceHint] 是资料确认那句的结尾：说完「下一步」之后做什么。演示实现在下一步分析照片；固定流程是向后端提交任务。
+     * [module] 是这段对话属于哪个模块：只做自己这些环节，做完就停（见 [FlowModule]）。
+     * 不传时是一段对话走完全部环节（拆开之前的记录）。
+     * [sourceName] 是制版、试穿用的那条记录的名字（体型、版型的名字），开头那句话说出来。
+     * [sourceGarment] 是那条记录是不是一个版型（从制版接着去试穿）。
      */
-    fun reply(state: FlowState, text: String, blocked: String? = null, images: Int = 0, advanceHint: String = "我开始分析照片"): Reply {
+    fun reply(
+        state: FlowState,
+        text: String,
+        blocked: String? = null,
+        images: Int = 0,
+        advanceHint: String = "我开始分析照片",
+        module: FlowModule? = null,
+        sourceName: String? = null,
+        sourceGarment: Boolean = false,
+    ): Reply {
         if (blocked != null) {
             return Reply(
                 "好的，我们还在「${state.stage.label}」这一步。先把这一步的事情做完，准备好了对我说「$ADVANCE」。",
@@ -49,10 +64,10 @@ object DemoFlow {
         }
         val wantsAdvance = FlowRules.isAdvanceRequest(text)
         return when (state.stage) {
-            FlowStage.INFO -> info(state.profile, text, wantsAdvance, advanceHint)
-            FlowStage.MEASURE -> measure(state, text, wantsAdvance)
-            FlowStage.PATTERN -> pattern(state, text, wantsAdvance, images)
-            FlowStage.TRYON -> tryOn(state, text, wantsAdvance)
+            FlowStage.INFO -> info(state.profile, text, wantsAdvance, advanceHint, module)
+            FlowStage.MEASURE -> measure(state, text, wantsAdvance, module)
+            FlowStage.PATTERN -> pattern(state, text, wantsAdvance, images, module, sourceName)
+            FlowStage.TRYON -> tryOn(state, text, wantsAdvance, images, module, sourceName, sourceGarment)
             FlowStage.DONE -> Reply(
                 if (wantsAdvance) "已经是最后一步了。选一种格式保存吧。" else "全部完成。可以保存为 JSON、CSV、PNG 或 PDF。",
                 null,
@@ -62,17 +77,29 @@ object DemoFlow {
 
     // ─────────────────────────────── 资料 ───────────────────────────────
 
-    private fun info(profile: FlowProfile, text: String, wantsAdvance: Boolean, advanceHint: String): Reply {
+    private fun info(profile: FlowProfile, text: String, wantsAdvance: Boolean, advanceHint: String, module: FlowModule?): Reply {
         val said = ProfileReply.parse(text)
         val merged = said?.let { FlowRules.mergeProfile(profile, it.toFlowProfile()) } ?: profile
         val adopts = listOf("采用", "就用", "可以", "好的", "没问题", "确认").any { it in text }
         return when {
-            // 已经确认过资料，用户说下一步：进入量体
-            profile.confirmed && profile.complete && wantsAdvance -> Reply(
-                measureText(merged) + "\n\n哪一项想调整，直接告诉我，比如「肩宽 44」或「胸围加大 2 厘米」。确认数据没问题就说「$ADVANCE」。",
-                FlowBlock(stage = FlowStage.MEASURE, measurements = demoMeasurements(merged)),
-                listOf("肩宽调大 1 厘米", "腰围减小 2 厘米", ADVANCE),
-            )
+            // 已经确认过资料，用户说下一步：进入量体。量体模块到这里就给出结果、做完为止
+            profile.confirmed && profile.complete && wantsAdvance -> {
+                val body = measureText(merged)
+                if (module == FlowModule.MEASURE) {
+                    Reply(
+                        body + "\n\n量体结果已经存为你的体型，以后制版和试穿都能反复用。哪一项想调整，直接告诉我，比如「肩宽 44」或「胸围加大 2 厘米」。" +
+                            "想接着做衣服，点下面的「去试穿」。",
+                        FlowBlock(stage = FlowStage.MEASURE, measurements = demoMeasurements(merged)),
+                        listOf("肩宽调大 1 厘米", "腰围减小 2 厘米"),
+                    )
+                } else {
+                    Reply(
+                        body + "\n\n哪一项想调整，直接告诉我，比如「肩宽 44」或「胸围加大 2 厘米」。确认数据没问题就说「$ADVANCE」。",
+                        FlowBlock(stage = FlowStage.MEASURE, measurements = demoMeasurements(merged)),
+                        listOf("肩宽调大 1 厘米", "腰围减小 2 厘米", ADVANCE),
+                    )
+                }
+            }
 
             // 用户说采用，或者直接报了完整的三项：算作确认
             merged.complete && (adopts || said != null) -> Reply(
@@ -112,7 +139,9 @@ object DemoFlow {
 
     // ─────────────────────────────── 量体 ───────────────────────────────
 
-    private fun measure(state: FlowState, text: String, wantsAdvance: Boolean): Reply {
+    private fun measure(state: FlowState, text: String, wantsAdvance: Boolean, module: FlowModule?): Reply {
+        // 量体模块到量体为止：只按用户的话调数据，不出制版数据
+        if (module == FlowModule.MEASURE) return measureOnly(state, text)
         if (wantsAdvance) {
             val measurements = state.measurements ?: demoMeasurements(state.profile)
             val demo = demoPattern(measurements, sexOf(state.profile))
@@ -126,12 +155,7 @@ object DemoFlow {
             )
         }
         val current = state.measurements ?: demoMeasurements(state.profile)
-        // 一句话里可能改了好几项，比如「肩宽 44，腰围 78」
-        val changes = ValueEdit.parseAll(text, MEASURE_NAMES).map { edit ->
-            val id = MeasureId.valueOf(edit.key)
-            val before = current[id]
-            Triple(id, before, round1(edit.applyTo(before)))
-        }
+        val changes = measureEdits(current, text)
         if (changes.isEmpty()) {
             return Reply(
                 "现在在量体这一步。想改哪一项就告诉我，比如「肩宽 44」或「胸围加大 2 厘米」。确认数据没问题就说「$ADVANCE」。",
@@ -149,12 +173,66 @@ object DemoFlow {
         )
     }
 
+    /** 量体模块的量体这一步：结果出来就做完了，之后只按用户的话调数据。 */
+    private fun measureOnly(state: FlowState, text: String): Reply {
+        val measurements = state.measurements ?: demoMeasurements(state.profile)
+        if (state.measurements == null) {
+            return Reply(
+                measureText(state.profile) + "\n\n量体结果已经存为你的体型，以后制版和试穿都能反复用。哪一项想调整，直接告诉我。" +
+                    "想接着做衣服，点下面的「去试穿」。",
+                FlowBlock(measurements = measurements),
+                listOf("肩宽调大 1 厘米", "腰围减小 2 厘米"),
+            )
+        }
+        val changes = measureEdits(measurements, text)
+        if (changes.isEmpty()) {
+            return Reply(
+                "量体结果已经存为你的体型。想改哪一项就告诉我，比如「肩宽 44」或「胸围加大 2 厘米」。想接着做衣服，点下面的「去试穿」。",
+                null,
+                listOf("肩宽调大 1 厘米", "腰围减小 2 厘米"),
+            )
+        }
+        val updated = changes.fold(measurements) { acc, (id, _, after) -> acc.set(id, after) }
+        // 只说了一项、数值又没变时不再追问
+        val changed = changes.singleOrNull()?.let { (_, before, after) -> before != after } == true
+        return Reply(
+            editReport(changes) + if (changed) "还有要调整的吗？没问题的话，点下面的「去试穿」接着做衣服。" else "",
+            FlowBlock(measurements = updated),
+            emptyList(),
+        )
+    }
+
+    /** 一句话里改了哪些量体项目，每项是（项目，原来的值，新的值）。比如「肩宽 44，腰围 78」。 */
+    private fun measureEdits(current: BodyMeasurements, text: String): List<Triple<MeasureId, Double?, Double>> =
+        ValueEdit.parseAll(text, MEASURE_NAMES).map { edit ->
+            val id = MeasureId.valueOf(edit.key)
+            val before = current[id]
+            Triple(id, before, round1(edit.applyTo(before)))
+        }
+
     // ─────────────────────────────── 制版 ───────────────────────────────
 
-    private fun pattern(state: FlowState, text: String, wantsAdvance: Boolean, images: Int): Reply {
-        val current = state.pattern ?: return Reply("还没有制版数据，对我说「$ADVANCE」之前我们先完成量体。", null, listOf(ADVANCE))
+    private fun pattern(
+        state: FlowState,
+        text: String,
+        wantsAdvance: Boolean,
+        images: Int,
+        module: FlowModule?,
+        sourceName: String?,
+    ): Reply {
         val measurements = state.measurements ?: demoMeasurements(state.profile)
+        val sex = sexOf(state.profile)
+        // 制版模块进来时还没有版型：先问想要什么衣服，或者按这一句出第一版
+        if (module == FlowModule.PATTERN && state.pattern == null) {
+            return firstPattern(state, measurements, sex, text, wantsAdvance, images, sourceName)
+        }
+        val current = state.pattern ?: return Reply("还没有制版数据，对我说「$ADVANCE」之前我们先完成量体。", null, listOf(ADVANCE))
+        // 制版模块出了版型就做完了，不去试穿；整段对话里说完「下一步」才去
+        val alone = module == FlowModule.PATTERN
         if (wantsAdvance) {
+            if (alone) {
+                return Reply("版型已经保存了。想看上身效果，点下面的「去试穿」；想改哪里直接告诉我。", null, listOf("宽松一点", "换个颜色"))
+            }
             return Reply(
                 "制版数据定了，接下来是三维试穿。这是你穿着这件${current.spec.category.label}的三维模型，可以转动着看。" +
                     "觉得哪里不合适直接说，比如「${current.exampleEdit()}」，模型会跟着更新。满意就说「$ADVANCE」。",
@@ -162,16 +240,19 @@ object DemoFlow {
                 listOf(current.exampleEdit(), "换个颜色", ADVANCE),
             )
         }
+        // 这一步之后怎么接着走
+        val goOn = if (alone) "想看上身效果，点下面的「去试穿」。" else "满意就说「$ADVANCE」。"
+        val goOnAfterImage = if (alone) "点下面的「去试穿」" else "满意就说「$ADVANCE」去试穿"
         if (images > 0) {
             // 带了参考图或勾勒图。演示模式下不会真的看图：品类和要求从文字里认，认不出就沿用现在的
             val sketch = "勾勒" in text
-            val next = restyle(current, measurements, sexOf(state.profile), text) ?: current
+            val next = restyle(current, measurements, sex, text) ?: current
             return Reply(
                 (if (sketch) "收到你的勾勒。演示模式下我不会真的识别线条，" else "收到参考图。演示模式下我不会真的分析图片，") +
                     "先按${next.spec.category.label}出了一版（演示数据），制版数据在下面的卡片里。" +
-                    "想改哪里直接说，满意就说「$ADVANCE」去试穿。",
+                    "想改哪里直接说，$goOnAfterImage。",
                 FlowBlock(pattern = next),
-                listOf("宽松一点", "换个颜色", ADVANCE),
+                if (alone) listOf("宽松一点", "换个颜色") else listOf("宽松一点", "换个颜色", ADVANCE),
             )
         }
         val category = categoryIn(text)
@@ -179,30 +260,89 @@ object DemoFlow {
         val edited = if (recolored) {
             current.copy(spec = current.spec.copy(colorArgb = nextColor(current.spec.colorArgb)))
         } else {
-            restyle(current, measurements, sexOf(state.profile), text)
+            restyle(current, measurements, sex, text)
         }
         return if (edited == null || edited == current) {
             Reply(
-                "现在在制版这一步。可以发参考图、自己勾勒，或者直接告诉我要求，比如「换成西装外套」「短袖」「宽松一点」「袖长改成 58」。满意就说「$ADVANCE」。",
+                "现在在制版这一步。可以发参考图、自己勾勒，或者直接告诉我要求，比如「换成西装外套」「短袖」「宽松一点」「袖长改成 58」。$goOn",
                 null,
-                listOf("换成大衣", "换个颜色", ADVANCE),
+                if (alone) listOf("换成大衣", "换个颜色") else listOf("换成大衣", "换个颜色", ADVANCE),
             )
         } else {
             Reply(
                 when {
-                    category != null -> "已经换成${category.label}，制版数据更新了。还要调整吗？满意就说「$ADVANCE」。"
-                    recolored -> "换了一个颜色。喜欢吗？还想改哪里？满意就说「$ADVANCE」。"
-                    else -> "制版数据更新了，展开图和试穿也会按新的来。还要调整吗？满意就说「$ADVANCE」。"
+                    category != null -> "已经换成${category.label}，制版数据更新了。还要调整吗？$goOn"
+                    recolored -> "换了一个颜色。喜欢吗？还想改哪里？$goOn"
+                    else -> "制版数据更新了，展开图和试穿也会按新的来。还要调整吗？$goOn"
                 },
                 FlowBlock(pattern = edited),
-                listOf(ADVANCE),
+                if (alone) emptyList() else listOf(ADVANCE),
             )
         }
     }
 
+    /**
+     * 制版模块的开头，这时还没有版型。认出了品类、改了款式，或者带了图，就先按衬衫出一版再按这句话改；
+     * 否则问用户想要什么衣服。
+     */
+    private fun firstPattern(
+        state: FlowState,
+        measurements: BodyMeasurements,
+        sex: Sex,
+        text: String,
+        wantsAdvance: Boolean,
+        images: Int,
+        sourceName: String?,
+    ): Reply {
+        val base = demoPattern(measurements, sex)
+        val next = restyle(base, measurements, sex, text)
+        val sketch = "勾勒" in text
+        if (images > 0 || categoryIn(text) != null || (next != null && next != base)) {
+            val garment = next ?: base
+            return Reply(
+                (when {
+                    images == 0 -> "好的，"
+                    sketch -> "收到你的勾勒。演示模式下我不会真的识别线条，"
+                    else -> "收到参考图。演示模式下我不会真的分析图片，"
+                }) + "先按${garment.spec.category.label}出了一版（演示数据），制版数据在下面的卡片里。" +
+                    "想改哪里直接说；想看上身效果，点下面的「去试穿」。",
+                FlowBlock(pattern = garment),
+                listOf("宽松一点", "换个颜色"),
+            )
+        }
+        if (wantsAdvance) {
+            return Reply(
+                "还没有版型。先告诉我想要什么衣服，比如「做一件衬衫」或「换成西装外套」；也可以发参考图，或者自己勾勒。",
+                null,
+                listOf("做一件衬衫", "换成西装外套"),
+            )
+        }
+        // 用的是哪个体型：有名字就说名字，再说资料
+        val body = bodyLine(state, sourceName)
+        return Reply(
+            "好的，${body}想做一件什么样的衣服？可以发一张参考图，或者在输入栏左边的「+」里点「自己勾勒」画个大概；" +
+                "直接告诉我也可以，比如「做一件衬衫」。",
+            null,
+            listOf("做一件衬衫", "换成西装外套", "换成裤装"),
+        )
+    }
+
     // ─────────────────────────────── 试穿 ───────────────────────────────
 
-    private fun tryOn(state: FlowState, text: String, wantsAdvance: Boolean): Reply {
+    private fun tryOn(
+        state: FlowState,
+        text: String,
+        wantsAdvance: Boolean,
+        images: Int,
+        module: FlowModule?,
+        sourceName: String?,
+        sourceGarment: Boolean,
+    ): Reply {
+        // 试穿模块只拿着体型进来时还没有衣服：先问想试什么，或者按这一句穿上一件
+        if (module == FlowModule.TRYON && state.pattern == null) {
+            val measurements = state.measurements ?: demoMeasurements(state.profile)
+            return firstTryOn(state, measurements, sexOf(state.profile), text, wantsAdvance, images, sourceName)
+        }
         if (wantsAdvance) {
             return Reply(
                 "全部完成！量体数据、制版数据和设计说明都整理好了，可以选择下面的格式保存。",
@@ -216,7 +356,14 @@ object DemoFlow {
         }
         return if (edited == null || edited == current) {
             Reply(
-                "现在在试穿这一步。想改哪里直接说，比如「${current.exampleEdit()}」「换个颜色」。满意就说「$ADVANCE」。",
+                // 试穿模块一进来就在试穿：直接介绍身上的这件衣服。带着版型来的说的是哪个版型
+                if (module == FlowModule.TRYON) {
+                    val what = if (sourceGarment && sourceName != null) "版型「$sourceName」的三维试穿" else "这件${current.spec.category.label}的三维试穿"
+                    "这是$what，衣服穿在你的三维人体上，可以转动着看。想改哪里直接说，比如「${current.exampleEdit()}」「换个颜色」。" +
+                        "满意就说「$ADVANCE」去保存。"
+                } else {
+                    "现在在试穿这一步。想改哪里直接说，比如「${current.exampleEdit()}」「换个颜色」。满意就说「$ADVANCE」。"
+                },
                 null,
                 listOf(current.exampleEdit(), ADVANCE),
             )
@@ -225,7 +372,59 @@ object DemoFlow {
         }
     }
 
+    /**
+     * 试穿模块只拿着体型进来时的开头，这时还没有衣服。认出了品类、改了款式，或者带了图，就先按衬衫穿上一件再按这句话改；
+     * 否则问用户想试穿什么。
+     */
+    private fun firstTryOn(
+        state: FlowState,
+        measurements: BodyMeasurements,
+        sex: Sex,
+        text: String,
+        wantsAdvance: Boolean,
+        images: Int,
+        sourceName: String?,
+    ): Reply {
+        val base = demoPattern(measurements, sex)
+        val next = restyle(base, measurements, sex, text)
+        val sketch = "勾勒" in text
+        if (images > 0 || categoryIn(text) != null || (next != null && next != base)) {
+            val garment = next ?: base
+            return Reply(
+                (when {
+                    images == 0 -> "好的，"
+                    sketch -> "收到你的勾勒。演示模式下我不会真的识别线条，"
+                    else -> "收到参考图。演示模式下我不会真的分析图片，"
+                }) + "给你穿上一件${garment.spec.category.label}（演示数据），衣服已经穿在你的三维人体上，可以转动着看。" +
+                    "想改哪里直接说；满意就说「$ADVANCE」去保存。",
+                FlowBlock(pattern = garment),
+                listOf(garment.exampleEdit(), "换个颜色"),
+            )
+        }
+        if (wantsAdvance) {
+            return Reply(
+                "还没有衣服，没有可以保存的。先说说想试穿什么，比如「试穿一件衬衫」或「试穿西装外套」；也可以发参考图，或者自己勾勒。",
+                null,
+                listOf("试穿一件衬衫", "试穿西装外套"),
+            )
+        }
+        return Reply(
+            "好的，${bodyLine(state, sourceName)}想试穿一件什么样的衣服？可以发一张参考图，或者在输入栏左边的「+」里点「自己勾勒」画个大概；" +
+                "直接告诉我也可以，比如「试穿一件衬衫」。",
+            null,
+            listOf("试穿一件衬衫", "试穿西装外套", "试穿一条裤子"),
+        )
+    }
+
     // ─────────────────────────────── 共用 ───────────────────────────────
+
+    /** 用的是哪个体型：有名字就说名字，再说资料。制版和试穿拿着体型进来时的开头都用它。 */
+    private fun bodyLine(state: FlowState, sourceName: String?): String = when {
+        sourceName != null && state.profile.complete -> "这次用的是体型「$sourceName」（${state.profile.summary()}）。"
+        sourceName != null -> "这次用的是体型「$sourceName」。"
+        state.profile.complete -> "这次用的是这个体型：${state.profile.summary()}。"
+        else -> ""
+    }
 
     private fun sexOf(profile: FlowProfile): Sex = profile.sex.takeIf { it != Sex.UNSPECIFIED } ?: Sex.MALE
 
@@ -358,25 +557,58 @@ object DemoFlow {
         "衣长" to "LENGTH", "身长" to "LENGTH", "裤长" to "LENGTH", "裙长" to "LENGTH",
         "领围" to "COLLAR", "领子" to "COLLAR",
         "下摆" to "HEM",
+        "松量" to "EASE",
     )
 
-    /** 「袖子剪短 2 厘米」「衣长改成 75」这类对设计参数的修改。改不了时返回 null。 */
+    /** 直接改规格表某一行的参数名前缀，后面跟着行名。 */
+    private const val ROW = "ROW:"
+
+    /**
+     * 「袖子剪短 2 厘米」「袖口改为 24」这类对成品尺寸的修改，一句话里说了几处就改几处。改不了时返回 null。
+     * 规格表里的行都能按行名直接改；衣长、袖长、领围、下摆、松量另外记进设计参数，换了品类重算规格表时它们还在。
+     */
     private fun editDesign(pattern: FlowPattern, text: String): FlowPattern? {
-        val edit = ValueEdit.parse(text, DESIGN_NAMES) ?: return null
-        val specName = specNameOf(edit.key, pattern.spec.category) ?: return null
-        // 以调过的值为准，没调过就从规格表里取
-        val base = pattern.design.value(edit.key)
-            ?: pattern.sizeSpec.firstOrNull { it.name == specName }?.valueCm
-            ?: return null
-        val value = round1(edit.applyTo(base))
+        // 有设计参数的那几行以设计参数的叫法为准（「袖子」也认），其余的行按行名来认
+        val names = pattern.sizeSpec.associate { it.name to ROW + it.name } + DESIGN_NAMES
+        var next = pattern
+        var edited = false
+        ValueEdit.parseAll(text, names).forEach { edit ->
+            applyEdit(next, edit)?.let {
+                next = it
+                edited = true
+            }
+        }
+        return if (edited) next else null
+    }
+
+    /** 在 [pattern] 上应用一处修改；这一句说的行这件衣服没有时返回 null。 */
+    private fun applyEdit(pattern: FlowPattern, edit: ValueEdit): FlowPattern? {
+        val value = round1(edit.applyTo(base(pattern, edit.key) ?: return null))
+        if (edit.key.startsWith(ROW)) {
+            val name = edit.key.removePrefix(ROW)
+            return pattern.copy(sizeSpec = pattern.sizeSpec.map { if (it.name == name) it.copy(valueCm = value) else it })
+        }
+        val specName = specNameOf(edit.key, pattern.spec.category)
         return pattern.copy(
             // 规格表里同名的行跟着改，卡片上两处数字才对得上
-            sizeSpec = pattern.sizeSpec.map { if (it.name == specName) it.copy(valueCm = value) else it },
+            sizeSpec = if (specName == null) {
+                pattern.sizeSpec
+            } else {
+                pattern.sizeSpec.map { if (it.name == specName) it.copy(valueCm = value) else it }
+            },
             design = pattern.design.with(edit.key, value) ?: return null,
         )
     }
 
-    /** 规格表里和设计参数同名的那一行。 */
+    /** 改之前的基数：直接改的行是那一行；设计参数以调过的值为准，没调过就从规格表里取，松量没调过就是版型自带的。 */
+    private fun base(pattern: FlowPattern, key: String): Double? {
+        if (key.startsWith(ROW)) return pattern.sizeSpec.firstOrNull { it.name == key.removePrefix(ROW) }?.valueCm
+        return pattern.design.value(key)
+            ?: specNameOf(key, pattern.spec.category)?.let { name -> pattern.sizeSpec.firstOrNull { it.name == name }?.valueCm }
+            ?: if (key == "EASE") pattern.spec.fit.easeCm else null
+    }
+
+    /** 成品规格表里和设计参数同名的那一行。 */
     private val ROW_KEYS = mapOf(
         "袖长" to "SLEEVE", "衣长" to "LENGTH", "裤长" to "LENGTH", "裙长" to "LENGTH", "领围" to "COLLAR", "下摆" to "HEM",
     )
@@ -390,6 +622,7 @@ object DemoFlow {
         "LENGTH" -> lengthCm
         "COLLAR" -> collarCm
         "HEM" -> hemCm
+        "EASE" -> easeCm
         else -> null
     }
 
@@ -398,6 +631,7 @@ object DemoFlow {
         "LENGTH" -> copy(lengthCm = value)
         "COLLAR" -> copy(collarCm = value)
         "HEM" -> copy(hemCm = value)
+        "EASE" -> copy(easeCm = value)
         else -> null
     }
 }

@@ -1,6 +1,7 @@
 package com.eth3rain.customtailoring.ui.flow
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,13 +10,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imeAnimationTarget
-import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -25,10 +23,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Fullscreen
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -48,13 +46,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,10 +69,11 @@ import com.eth3rain.customtailoring.render3d.BodyProfiles
 import com.eth3rain.customtailoring.render3d.BodyScene
 import com.eth3rain.customtailoring.render3d.ViewPreset
 import com.eth3rain.customtailoring.render3d.measurementMarks
-import com.eth3rain.customtailoring.ui.components.BoundNumberField
+import com.eth3rain.customtailoring.ui.components.BrandButton
 import com.eth3rain.customtailoring.ui.components.InfoChip
+import com.eth3rain.customtailoring.ui.components.NumberWheel
 import com.eth3rain.customtailoring.util.Formats
-import kotlinx.coroutines.flow.first
+import com.eth3rain.customtailoring.util.WheelNumber
 
 /** 相机到人体的距离，用身高的倍数表示。卡片里地方小，拉得近一些人体才看得清。 */
 internal const val CARD_VIEW_DISTANCE = 1.45f
@@ -89,11 +85,17 @@ internal class CardContext(
     val userProfile: UserProfile,
     /** 资料阶段：可以直接填写、采用或者改。 */
     val profileEditable: Boolean,
+    /** 量体阶段：量体数据卡上的数字可以点开滚轮调。模型在回话时先不能调。 */
+    val measureEditable: Boolean,
     /** 制版阶段：可以发参考图、自己勾勒，或者用文字提要求。之后是定下来的结果，只能看。 */
     val patternEditable: Boolean,
+    /** 制版、试穿阶段：制版数据卡上的数字可以点开滚轮调。模型在回话时先不能调。 */
+    val sizeEditable: Boolean,
     val onPickImage: () -> Unit,
     val onSketch: () -> Unit,
     val onSuggestion: (String) -> Unit,
+    /** 点了卡片上的一个数字：打开滚轮（见 [WheelSheet](com.eth3rain.customtailoring.ui.components.WheelSheet)）。 */
+    val onTune: (WheelNumber) -> Unit,
     val onRetry: () -> Unit,
     val onSaveProfile: () -> Unit,
     /** 保存卡：点了某个格式，由页面去调系统的「保存到」。 */
@@ -109,7 +111,8 @@ internal class CardContext(
  * [profile]、[measurements]、[pattern] 是当前最新的资料、量体数据和制版数据，只交给该完整显示的那条回复；
  * 其它回复里的同类数据收成一行。
  *
- * [patternActions] 为 true 的是制版阶段的最后一条回复：在它上面给出定款式的两种方式（发参考图、自己勾勒）。
+ * [patternActions] 为 true 的是制版阶段的最后一条回复，或者试穿还没有衣服时的最后一条回复：在它上面给出定衣服的两种方式（发参考图、自己勾勒）。
+ * [patternCard] 为 false 时这段对话不摆制版数据卡，也不把它收成一行（试穿模块：衣服穿在三维人体上就看得到了）。
  * [tryOn] 是当前的制版数据，只交给该挂三维试穿卡的那条回复（试穿和保存阶段的最后一条回复）；其它回复拿到 null。
  * [save] 是可以保存的格式，只交给该挂保存卡的那条回复（保存阶段的最后一条回复）；其它回复拿到 null。
  */
@@ -125,6 +128,7 @@ internal fun FlowCardView(
     /** 该挂保存卡的那条回复拿到可以保存的格式；其它回复拿到 null。 */
     save: List<String>?,
     patternActions: Boolean,
+    patternCard: Boolean,
     collapsed: Boolean,
     context: CardContext,
 ) {
@@ -142,23 +146,23 @@ internal fun FlowCardView(
         }
         if (pattern != null) {
             PatternCard(pattern, body, context, showWays = patternActions)
-        } else if (collapsed && card.pattern != null) {
+        } else if (patternCard && collapsed && card.pattern != null) {
             CollapsedCard("制版数据已更新，最新结果在下方")
         }
-        // 这一轮还没有制版数据：单独给一张制版方式的卡
+        // 这一轮还没有衣服：单独给一张定衣服方式的卡。试穿模块里不摆制版数据卡，标题和说法按试穿来
         if (patternActions && pattern == null) {
-            PatternWaysCard(onPickImage = context.onPickImage, onSketch = context.onSketch)
+            PatternWaysCard(tryOn = !patternCard, onPickImage = context.onPickImage, onSketch = context.onSketch)
         }
         if (save != null) ExportCard(save, context)
     }
 }
 
-/** 对话里的数据卡：统一的圆角底板。[padding] 是内容离四边的距离。 */
+/** 对话里的数据卡：统一的圆角底板，白色的卡片、大圆角（和社区的作品卡一样）。[padding] 是内容离四边的距离。 */
 @Composable
 internal fun DataCard(padding: Dp = 16.dp, content: @Composable () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(Modifier.padding(padding), content = { content() })
@@ -277,35 +281,27 @@ private fun ProfileStat(label: String, value: String) {
     }
 }
 
-/** 直接填写性别、身高、体重。发送时按「男，175 厘米，70 公斤」的说法说给模型听，由它确认。 */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/**
+ * 直接填写性别、身高、体重：性别点选，身高和体重是两列并排的滚轮（见 [NumberWheel]），和时钟「计时」页是一个样子。
+ * 发送时按「男，175 厘米，70 公斤」的说法说给模型听，由它确认。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProfileEditor(initial: FlowProfile, onSend: (String) -> Unit, onCancel: () -> Unit) {
     var sex by remember { mutableStateOf(initial.sex.takeIf { it != Sex.UNSPECIFIED }) }
-    var height by remember { mutableStateOf(initial.heightCm) }
-    var weight by remember { mutableStateOf(initial.weightKg) }
-    var typing by remember { mutableStateOf(false) }
-    val enteredHeight = height
-    val enteredWeight = weight
-    val heightOk = enteredHeight != null && enteredHeight in 80.0..250.0
-    val weightOk = enteredWeight != null && enteredWeight in 20.0..300.0
-    // 填了但不在合理范围内才提示；还空着的交给「发送」按钮置灰来表达
-    val outOfRange = (enteredHeight != null && !heightOk) || (enteredWeight != null && !weightOk)
+    val heightWheel = remember(initial.heightCm) { WheelNumber.height(initial.heightCm) }
+    val weightWheel = remember(initial.weightKg) { WheelNumber.weight(initial.weightKg) }
+    var height by remember { mutableIntStateOf(heightWheel.index) }
+    var weight by remember { mutableIntStateOf(weightWheel.index) }
 
-    // 键盘会占掉小半屏：等它弹完，把「取消 / 发送」滚进看得见的地方。提示行出现或消失时表单高度变了，再滚一次
-    val buttons = remember { BringIntoViewRequester() }
-    val density = LocalDensity.current
-    val ime = WindowInsets.ime
-    val imeTarget = WindowInsets.imeAnimationTarget
-    val keyboardOpen = WindowInsets.isImeVisible
-    LaunchedEffect(typing, keyboardOpen, outOfRange) {
-        if (typing && keyboardOpen) {
-            snapshotFlow { ime.getBottom(density) }.first { it >= imeTarget.getBottom(density) }
-            buttons.bringIntoView()
-        }
-    }
+    // 编辑区一打开就把它滚进看得见的地方：滚轮比原来的输入框高，「取消 / 发送」别藏在输入栏后面
+    val editor = remember { BringIntoViewRequester() }
+    LaunchedEffect(Unit) { editor.bringIntoView() }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        Modifier.bringIntoViewRequester(editor),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             listOf(Sex.MALE, Sex.FEMALE).forEachIndexed { index, item ->
                 SegmentedButton(
@@ -317,50 +313,46 @@ private fun ProfileEditor(initial: FlowProfile, onSend: (String) -> Unit, onCanc
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BoundNumberField(
-                value = height,
-                onValue = { height = it },
-                label = "身高",
-                suffix = "cm",
-                modifier = Modifier
-                    .weight(1f)
-                    .onFocusChanged { typing = it.isFocused },
-            )
-            BoundNumberField(
-                value = weight,
-                onValue = { weight = it },
-                label = "体重",
-                suffix = "kg",
-                modifier = Modifier
-                    .weight(1f)
-                    .onFocusChanged { typing = it.isFocused },
-            )
-        }
-        // 超出范围的提示放在按钮上面：键盘弹出来时按钮会被滚进视野，提示跟着一起
-        if (outOfRange) {
-            Text(
-                "身高请在 80–250 厘米之间，体重请在 20–300 公斤之间",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
+            WheelField(heightWheel, height, { height = it }, Modifier.weight(1f))
+            WheelField(weightWheel, weight, { weight = it }, Modifier.weight(1f))
         }
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .bringIntoViewRequester(buttons),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("取消") }
-            Button(
+            // 主要的动作用渐变的胶囊按钮，和首页的一个样子
+            BrandButton(
+                text = "发送",
                 onClick = {
-                    val sentHeight = enteredHeight
-                    val sentWeight = enteredWeight
-                    if (sex == null || sentHeight == null || sentWeight == null) return@Button
-                    onSend("${sex?.label}，${Formats.trim(sentHeight)} 厘米，${Formats.trim(sentWeight)} 公斤")
+                    val chosen = sex ?: return@BrandButton
+                    onSend("${chosen.label}，${heightWheel.text(height)} 厘米，${weightWheel.text(weight)} 公斤")
                 },
-                enabled = sex != null && heightOk && weightOk,
+                enabled = sex != null,
                 modifier = Modifier.weight(1f),
-            ) { Text("发送") }
+            )
+        }
+    }
+}
+
+/** 资料卡里的一列滚轮：稍深一点的圆角底板上，左上角写着名字和单位，下面是滚轮。 */
+@Composable
+private fun WheelField(wheel: WheelNumber, picked: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column {
+            Text(
+                "${wheel.label} · ${wheel.unitWord}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, top = 10.dp),
+            )
+            NumberWheel(
+                count = wheel.values.size,
+                text = wheel::text,
+                selected = picked,
+                onSelect = onPick,
+                label = wheel.label,
+            )
         }
     }
 }
@@ -368,8 +360,9 @@ private fun ProfileEditor(initial: FlowProfile, onSend: (String) -> Unit, onCanc
 // ───────────────────────── 量体数据卡 ─────────────────────────
 
 /**
- * 量体数据卡：上面是可以转动的三维人体，下面是每一项数据，只读。
- * 要调整哪一项，在对话里告诉模型；模型给出新的量体数据后，这张卡和人体跟着更新。
+ * 量体数据卡：上面是可以转动的三维人体，下面是每一项数据。
+ * 量体这一步里，点一行就打开滚轮（见 [WheelSheet](com.eth3rain.customtailoring.ui.components.WheelSheet)），调好点「确定」把新数说给模型，这张卡和人体跟着更新；别的环节只能看，
+ * 要调就在对话里说。
  */
 @Composable
 private fun MeasureCard(measurements: BodyMeasurements, context: CardContext) {
@@ -385,7 +378,7 @@ private fun MeasureCard(measurements: BodyMeasurements, context: CardContext) {
         ) {
             Text("量体结果", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             Text(
-                "想调整哪一项，在对话里直接说",
+                if (context.measureEditable) "点一项，用滚轮微调" else "想调整哪一项，在对话里直接说",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -420,7 +413,17 @@ private fun MeasureCard(measurements: BodyMeasurements, context: CardContext) {
         }
         Spacer(Modifier.height(4.dp))
         MeasureId.entries.filter { measurements[it] != null }.forEach { id ->
-            MeasureRow(id, measurements[id] ?: 0.0, modifier = Modifier.padding(start = 8.dp))
+            val value = measurements[id] ?: 0.0
+            MeasureRow(
+                id,
+                value,
+                modifier = Modifier.padding(start = 8.dp),
+                onClick = if (context.measureEditable) {
+                    { context.onTune(WheelNumber.measurement(id, value)) }
+                } else {
+                    null
+                },
+            )
         }
     }
 
@@ -443,10 +446,25 @@ internal fun RotateHint(modifier: Modifier = Modifier) {
     )
 }
 
-/** 一行数据：名称在左，数值靠右，各行的数值右缘对齐。 */
+/**
+ * 一行数据：名称在左，数值靠右，各行的数值右缘对齐。
+ * [onClick] 给了时这一行能点（点开滚轮调）：数值后面带一个小箭头，行也高一些，好点。
+ */
 @Composable
-private fun MeasureRow(id: MeasureId, value: Double, modifier: Modifier = Modifier, height: Dp = 36.dp) {
-    Row(modifier.fillMaxWidth().height(height), verticalAlignment = Alignment.CenterVertically) {
+private fun MeasureRow(id: MeasureId, value: Double, modifier: Modifier = Modifier, height: Dp = 36.dp, onClick: (() -> Unit)? = null) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.heightIn(min = 40.dp) else Modifier.height(height))
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(onClickLabel = "用滚轮调整${id.label}", onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(id.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Text(
             Formats.value(value, id.unit),
@@ -454,6 +472,14 @@ private fun MeasureRow(id: MeasureId, value: Double, modifier: Modifier = Modifi
             color = MaterialTheme.colorScheme.primary,
             maxLines = 1,
         )
+        if (onClick != null) {
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp, end = 4.dp).size(18.dp),
+            )
+        }
     }
 }
 

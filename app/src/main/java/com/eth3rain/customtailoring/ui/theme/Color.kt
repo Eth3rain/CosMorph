@@ -2,34 +2,38 @@ package com.eth3rain.customtailoring.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
+// 三个主题色的饱和度对齐过 bilibili 会员购（2026-12-13 在真机上量的：它的粉色 HSV 饱和度在 0.49 到 0.61 之间）。
+// 色相和亮度都没动，只把饱和度降下来：紫 0.72 → 0.57，玫粉 0.82 → 0.59，蓝紫 0.58 → 0.53。
+// 三个颜色上都是白字、也都当文字颜色用，所以亮度不能跟着提：现在每一处的对比度都和降饱和度之前一样（白字 5.2 到 5.9）。
+
 // 主色：紫
-val PrimaryLight = Color(0xFF7A3FE0)
+val PrimaryLight = Color(0xFF7152BC)
 val OnPrimaryLight = Color(0xFFFFFFFF)
 val PrimaryContainerLight = Color(0xFFEBDCFF)
 val OnPrimaryContainerLight = Color(0xFF2A0D55)
-val PrimaryDark = Color(0xFFCBA6FF)
+val PrimaryDark = Color(0xFFC6ADED)
 val OnPrimaryDark = Color(0xFF4A1A96)
-val PrimaryContainerDark = Color(0xFF5F2AB0)
+val PrimaryContainerDark = Color(0xFF5A3D97)
 val OnPrimaryContainerDark = Color(0xFFEBDCFF)
 
 // 辅色：玫粉
-val SecondaryLight = Color(0xFFC9257D)
+val SecondaryLight = Color(0xFFB04878)
 val OnSecondaryLight = Color(0xFFFFFFFF)
 val SecondaryContainerLight = Color(0xFFFFD9E7)
 val OnSecondaryContainerLight = Color(0xFF4A0030)
-val SecondaryDark = Color(0xFFFFB1CE)
+val SecondaryDark = Color(0xFFF1B9CD)
 val OnSecondaryDark = Color(0xFF5C0A3A)
-val SecondaryContainerDark = Color(0xFF7A2050)
+val SecondaryContainerDark = Color(0xFF6E304E)
 val OnSecondaryContainerDark = Color(0xFFFFD9E7)
 
 // 第三色：蓝紫
-val TertiaryLight = Color(0xFF5457C8)
+val TertiaryLight = Color(0xFF555CB6)
 val OnTertiaryLight = Color(0xFFFFFFFF)
 val TertiaryContainerLight = Color(0xFFDEE0FF)
 val OnTertiaryContainerLight = Color(0xFF10145C)
-val TertiaryDark = Color(0xFFBEC2FF)
+val TertiaryDark = Color(0xFFC1C4F0)
 val OnTertiaryDark = Color(0xFF252A78)
-val TertiaryContainerDark = Color(0xFF3C4190)
+val TertiaryContainerDark = Color(0xFF3F467D)
 val OnTertiaryContainerDark = Color(0xFFDEE0FF)
 
 val ErrorLight = Color(0xFFBA1A1A)

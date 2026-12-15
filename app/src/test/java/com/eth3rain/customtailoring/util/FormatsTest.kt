@@ -66,6 +66,17 @@ class FormatsTest {
     }
 
     @Test
+    fun `plain numbers drop the decimal point when they can and keep two decimals at most`() {
+        assertEquals("43", Formats.plain(43.0))
+        assertEquals("0", Formats.plain(0.0))
+        assertEquals("43.5", Formats.plain(43.5))
+        assertEquals("43.25", Formats.plain(43.25))
+        // 第三位四舍五入；浮点误差不露出来
+        assertEquals("43.25", Formats.plain(43.2499999))
+        assertEquals("250", Formats.plain(250.0))
+    }
+
+    @Test
     fun `dates are rendered in chinese`() {
         val zone = TimeZone.getTimeZone("Asia/Shanghai")
         val previous = TimeZone.getDefault()

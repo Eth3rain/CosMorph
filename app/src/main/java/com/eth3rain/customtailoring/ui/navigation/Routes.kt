@@ -1,12 +1,13 @@
 package com.eth3rain.customtailoring.ui.navigation
 
+import com.eth3rain.customtailoring.domain.FlowModule
+
 /** 全部页面路由。 */
 object Routes {
     /** 承载底部标签页的外层页面。详情页在它之上进出。 */
     const val MAIN = "main"
 
-    // 底部标签页
-    const val HOME = "home"
+    // 底部标签页：首页（社区）在左，「我的」在右，中间是加号菜单（PlusMenu），它不是标签页
     const val COMMUNITY = "community"
     const val ME = "me"
 
@@ -15,8 +16,12 @@ object Routes {
     const val PROFILE = "profile"
     const val RECORDS = "records"
     const val SETTINGS = "settings"
+    /** 我的关注：已关注的社区作者。 */
+    const val FOLLOWING = "following"
 
     const val MEASURE = "measure?recordId={recordId}"
+    /** 制版、试穿开始之前：选一个体型 / 版型。module 是 [FlowModule] 的名字（PATTERN、TRYON）。 */
+    const val PICK = "pick/{module}"
     const val FLOW = "flow/{recordId}"
     /** 自己勾勒：从对话流程页进来，画完回到对话。 */
     const val SKETCH = "sketch/{recordId}"
@@ -30,20 +35,29 @@ object Routes {
     const val USER = "user/{userId}"
     const val SEARCH = "search"
     const val TOPIC = "topic/{topic}"
+    const val EVENT = "event/{eventId}"
 
     /** 底部标签页的路由。 */
-    val topLevel = setOf(HOME, COMMUNITY, ME)
+    val topLevel = setOf(COMMUNITY, ME)
 
-    /** 使用向导协议里写的页面名对应的路由；不是约定的页面名时返回 null。 */
+    /** 使用向导协议里写的页面名对应的路由；不是约定的页面名时返回 null。工作台已经删掉了，它原来的名字 home 也返回 null。 */
     fun fromGuide(target: String): String? = when (target) {
-        HOME, COMMUNITY, ME, RECORDS, SETTINGS -> target
+        COMMUNITY, ME, RECORDS, SETTINGS -> target
         "measure" -> measure()
+        // 制版、试穿要先选一个体型、版型
+        "pattern" -> pick(FlowModule.PATTERN)
+        "tryon" -> pick(FlowModule.TRYON)
         "search" -> SEARCH
         else -> null
     }
 
     fun measure(recordId: String? = null): String =
         if (recordId == null) "measure" else "measure?recordId=$recordId"
+
+    fun pick(module: FlowModule): String = "pick/${module.name}"
+
+    /** 选择页路由里的模块名对应的模块。量体不用选，认不出的名字都是 null。 */
+    fun pickModule(name: String?): FlowModule? = FlowModule.entries.firstOrNull { it != FlowModule.MEASURE && it.name == name }
 
     fun flow(recordId: String): String = "flow/$recordId"
 
@@ -57,6 +71,8 @@ object Routes {
     fun post(postId: String): String = "post/$postId"
 
     fun user(userId: String): String = "user/$userId"
+
+    fun event(eventId: String): String = "event/$eventId"
 
     /** 话题里可能有斜杠、空格等字符，放进路径前要先编码。 */
     fun topic(topic: String): String = "topic/${encodeSegment(topic)}"

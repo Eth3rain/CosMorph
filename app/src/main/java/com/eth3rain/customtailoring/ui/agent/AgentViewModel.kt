@@ -11,8 +11,11 @@ import com.eth3rain.customtailoring.domain.AgentMessage
 import com.eth3rain.customtailoring.domain.AgentRequest
 import com.eth3rain.customtailoring.domain.EngineAction
 import com.eth3rain.customtailoring.domain.EngineKind
+import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.domain.FlowStage
+import com.eth3rain.customtailoring.domain.UserProfile
 import com.eth3rain.customtailoring.agent.AgentRouter
+import com.eth3rain.customtailoring.ui.components.isFinished
 import com.eth3rain.customtailoring.ui.navigation.Routes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -60,6 +63,13 @@ class AgentViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _state = MutableStateFlow(AgentUiState())
     val state: StateFlow<AgentUiState> = _state.asStateFlow()
+
+    /** 用户自己的头像和昵称（个人资料里的），显示在用户的话旁边。 */
+    val profile: StateFlow<UserProfile> = container.profile.profile
+
+    init {
+        viewModelScope.launch { container.profile.ensureLoaded() }
+    }
 
     private var nextId = 1L
 
@@ -140,8 +150,16 @@ class AgentViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun buildContext(): AgentContext {
         val settings = container.settings.settings.first()
         val latest = container.records.latest()
+        // 拆开之后的记录各属于一个模块，按它做完没有说；拆开之前的整段对话按停在哪一步说
+        val module = latest?.module
         val summary = when {
             latest == null -> "还没有任何记录"
+            module == FlowModule.MEASURE ->
+                if (latest.isFinished()) "最近一条记录是量完的体型，可以拿去制版或试穿" else "最近一条记录是一次没做完的量体，可以接着聊"
+            module == FlowModule.PATTERN ->
+                if (latest.isFinished()) "最近一条记录是做好的版型，可以拿去试穿" else "最近一条记录是一次没做完的制版，可以接着聊"
+            module == FlowModule.TRYON ->
+                if (latest.isFinished()) "最近一条记录是一次做完的试穿" else "最近一条记录是一次没做完的试穿，可以接着聊"
             latest.flow?.stage == FlowStage.DONE -> "最近一条记录已经完成量体、制版和三维试穿"
             latest.flow != null -> "最近一条记录的对话停在「${latest.flow.stage.label}」这一步，可以接着聊"
             latest.photoPaths.isNotEmpty() -> "最近一条记录选好了照片，还没有开始对话"

@@ -1,0 +1,32 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<script>
+  // 给应用里的公式排版。应用调 renderFormula(编号, LaTeX, 是否独占一行)，排好的 SVG 经 FormulaBridge.result 送回去。
+  // 页面不联网：MathJax 的脚本放在同一个目录里。
+  window.MathJax = {
+    tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] },
+    svg: { fontCache: 'none' },
+    startup: { typeset: false }
+  };
+</script>
+<script src="tex-svg.js"></script>
+</head>
+<body>
+<script>
+  MathJax.startup.promise.then(function () { FormulaBridge.ready(); });
+
+  async function renderFormula(id, tex, display) {
+    try {
+      await MathJax.startup.promise;
+      const node = await MathJax.tex2svgPromise(tex, { display: !!display });
+      const svg = node.querySelector('svg');
+      FormulaBridge.result(id, svg ? svg.outerHTML : '', svg ? '' : 'MathJax gave no svg');
+    } catch (error) {
+      FormulaBridge.result(id, '', String((error && error.message) || error));
+    }
+  }
+</script>
+</body>
+</html>

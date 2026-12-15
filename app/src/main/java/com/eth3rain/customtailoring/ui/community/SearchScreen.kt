@@ -182,7 +182,7 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                             SectionLabel(
                                 "推荐的 cos 作者",
                                 if (canInteract) {
-                                    "点「关注」后，回到社区的「关注」分类就能看到他们的动态"
+                                    "点「关注」后，回到首页的「关注」分类就能看到他们的动态"
                                 } else {
                                     "本地账户只能浏览社区，注册或登录云端账户后才能关注"
                                 },

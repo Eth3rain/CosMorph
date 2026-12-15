@@ -155,6 +155,16 @@ class FlowRulesTest {
     }
 
     @Test
+    fun `nothing is saved before there is something to try on`() {
+        // 试穿可以只拿着体型进来：还没有衣服时说「下一步」不能进保存
+        val bare = state(FlowStage.TRYON, measurements = measured)
+        val blocked = FlowRules.check(FlowStage.TRYON, FlowStage.DONE, bare, "下一步") as FlowRules.Advance.Blocked
+
+        assertTrue(blocked.userReason.contains("还没有衣服"))
+        assertTrue(blocked.reason.contains("pattern"))
+    }
+
+    @Test
     fun `a pattern keeps where its design came from unless the model names a new one`() {
         val reference = FlowPattern(
             spec = PatternSpec(source = PatternSource.REFERENCE, referencePhotoPaths = listOf("/photos/ref.jpg")),
@@ -178,5 +188,41 @@ class FlowRulesTest {
         // 还没有制版数据时原样使用；新款式默认算用文字定的
         assertEquals(pattern, FlowRules.mergePattern(null, pattern))
         assertEquals(PatternSource.TEXT, PatternSpec().source)
+    }
+
+    @Test
+    fun `a module conversation cannot go past its last stage`() {
+        // 量体模块到量体为止：模型想接着进制版，拦下
+        val measuring = FlowRules.check(FlowStage.MEASURE, FlowStage.PATTERN, state(FlowStage.MEASURE, measurements = measured), "下一步", limit = FlowModule.MEASURE.end)
+        assertTrue(measuring is FlowRules.Advance.Blocked)
+        assertTrue((measuring as FlowRules.Advance.Blocked).userReason.contains("量体"))
+
+        // 制版模块只有制版这一步
+        val patterning = FlowRules.check(FlowStage.PATTERN, FlowStage.TRYON, state(FlowStage.PATTERN, measurements = measured, pattern = pattern), "下一步", limit = FlowModule.PATTERN.end)
+        assertTrue(patterning is FlowRules.Advance.Blocked)
+
+        // 模型没等用户说下一步就想越界，也是拦下，而且拦在前头
+        val unprompted = FlowRules.check(FlowStage.MEASURE, FlowStage.PATTERN, state(FlowStage.MEASURE, measurements = measured), "好的", limit = FlowModule.MEASURE.end)
+        assertTrue((unprompted as FlowRules.Advance.Blocked).reason.contains("只做到"))
+    }
+
+    @Test
+    fun `inside a module the stages advance as before`() {
+        assertEquals(
+            FlowRules.Advance.Allowed(FlowStage.MEASURE),
+            FlowRules.check(FlowStage.INFO, FlowStage.MEASURE, state(), "下一步", limit = FlowModule.MEASURE.end),
+        )
+        assertEquals(
+            FlowRules.Advance.Allowed(FlowStage.DONE),
+            FlowRules.check(FlowStage.TRYON, FlowStage.DONE, state(FlowStage.TRYON, measurements = measured, pattern = pattern), "下一步", limit = FlowModule.TRYON.end),
+        )
+    }
+
+    @Test
+    fun `without a limit the conversation runs all the way to saving`() {
+        assertEquals(
+            FlowRules.Advance.Allowed(FlowStage.PATTERN),
+            FlowRules.check(FlowStage.MEASURE, FlowStage.PATTERN, state(FlowStage.MEASURE, measurements = measured), "下一步"),
+        )
     }
 }

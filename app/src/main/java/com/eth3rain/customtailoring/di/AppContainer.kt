@@ -8,10 +8,12 @@ import com.eth3rain.customtailoring.agent.OpenAiAgentGateway
 import com.eth3rain.customtailoring.data.local.AccountRepository
 import com.eth3rain.customtailoring.data.local.LocalCommunityRepository
 import com.eth3rain.customtailoring.data.local.BackendSampleStore
+import com.eth3rain.customtailoring.data.local.ModelAvatarStore
 import com.eth3rain.customtailoring.data.local.PhotoStore
 import com.eth3rain.customtailoring.data.local.ProfileRepository
 import com.eth3rain.customtailoring.data.local.RecordRepository
 import com.eth3rain.customtailoring.data.local.SettingsRepository
+import com.eth3rain.customtailoring.data.local.VideoStore
 import com.eth3rain.customtailoring.data.mock.CommunityDemoAssets
 import com.eth3rain.customtailoring.data.mock.DemoAccountApi
 import com.eth3rain.customtailoring.data.mock.DemoPhotoReviewer
@@ -54,6 +56,9 @@ class AppContainer(app: Application) {
     /** 个人资料。 */
     val profile = ProfileRepository(File(app.filesDir, "profile.json"), json)
 
+    /** 大模型在对话里的头像：图片和个人资料的头像放在同一个目录里，路径记在设置里。 */
+    val modelAvatar = ModelAvatarStore(settings, photos::import, photos::delete)
+
     private val accountApi = AccountApiRouter(
         settings = settings,
         cloud = HttpAccountApi(http, json) { settings.settings.first().cloudBaseUrl },
@@ -64,6 +69,9 @@ class AppContainer(app: Application) {
 
     /** 社区动态的配图单独存放，不和量体记录的照片混在一起。 */
     val postPhotos = PhotoStore(app, communityDir)
+
+    /** 社区动态里的视频，和配图放在同一个目录里。 */
+    val postVideos = VideoStore(app, communityDir)
 
     /** 账户：默认是本地账户，注册云端账户后保存登录状态。 */
     val account = AccountRepository(File(app.filesDir, "account.json"), json, accountApi) { accountApi.usesDemo() }

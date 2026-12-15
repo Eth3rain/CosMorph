@@ -129,4 +129,12 @@ class PhotoStore(
         if (out !== src) src.recycle()
         return out
     }
+
+    companion object {
+        /** 勾勒图存成 PNG 时的文件名前缀；相册和相机导入的照片是 `<UUID>.jpg`，没有前缀。 */
+        const val SKETCH_PREFIX = "sketch"
+
+        /** 按文件名认：这个路径是不是用户自己勾勒、由应用存下来的那张图。 */
+        fun isSketch(path: String): Boolean = File(path).name.startsWith("${SKETCH_PREFIX}_")
+    }
 }

@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 /** Agent 可以请求前端执行的操作类型。 */
 @Serializable
 enum class ActionType {
-    /** 跳转页面。target 取 Routes 中的名称：home / measure / records / settings。 */
+    /** 跳转页面。target 取 Routes.fromGuide 认得的页面名：community / search / me / measure / pattern / tryon / records / settings。 */
     NAVIGATE,
 
     /** 基于某条记录开始下一步。target 为记录 id，可为空表示最近一条。 */

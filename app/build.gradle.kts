@@ -45,9 +45,12 @@ android {
         debug {
             // 本机有发布密钥时调试包也用它签名：可以直接覆盖安装手机上的正式包，不用卸载、不丢数据
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
-            // 调试包只装到 arm64 真机，排除其他架构的原生库以缩小体积
+            // 调试包只装到 arm64 真机，排除其他架构的原生库以缩小体积。
+            // 要在电脑的模拟器上走查时，加 -PextraAbi=x86_64 多打一种架构：模拟器靠转译跑 arm64 的包，三维页面会闪退。
+            // 不带参数时打出来的包和原来一样，只有 arm64
             ndk {
                 abiFilters += listOf("arm64-v8a")
+                providers.gradleProperty("extraAbi").orNull?.takeIf { it.isNotBlank() }?.let { abiFilters += it.split(',') }
             }
             // 加 -PminifyDebug 让调试包也走 release 的规则文件（裁剪和优化），用来在真机上检查这一层是否正常；
             // 调试包不改类名，类名混淆只有 assembleRelease 的正式包才能验证
@@ -129,6 +132,11 @@ dependencies {
     implementation(libs.okhttp.sse)
     implementation(libs.coil.compose)
     implementation(libs.sceneview)
+
+    implementation(libs.commonmark)
+    implementation(libs.commonmark.tables)
+    implementation(libs.commonmark.strikethrough)
+    implementation(libs.commonmark.tasklist)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

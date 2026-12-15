@@ -39,6 +39,25 @@ class CommunityQueriesTest {
     }
 
     @Test
+    fun `the people I follow are listed with the most followed first and ties by nickname`() {
+        val known = users + mapOf(
+            "u_c" to CommunityUser("u_c", "小南", followers = 12),
+            "u_d" to CommunityUser("u_d", "阿清", followers = 12),
+        )
+
+        val listed = CommunityQueries.followedUsers(known, setOf("u_a", "u_c", "u_d"))
+
+        // u_c、u_d 都是 12 位关注者，按昵称的字符顺序排（「小南」在「阿清」前，不是拼音序）；u_a 没有关注者，排在最后
+        assertEquals(listOf("u_c", "u_d", "u_a"), listed.map { it.id })
+    }
+
+    @Test
+    fun `a followed id with no profile is skipped and nobody followed gives an empty list`() {
+        assertEquals(listOf("u_b"), CommunityQueries.followedUsers(users, setOf("u_b", "gone")).map { it.id })
+        assertEquals(emptyList<CommunityUser>(), CommunityQueries.followedUsers(users, emptySet()))
+    }
+
+    @Test
     fun `a user page lists that author's posts in feed order`() {
         assertEquals(listOf("p1", "p3"), CommunityQueries.byAuthor(posts, "u_a").map { it.id })
         assertEquals(listOf("m1"), CommunityQueries.byAuthor(posts, CommunityUser.ME).map { it.id })
@@ -87,6 +106,16 @@ class CommunityQueriesTest {
         assertEquals(listOf("p1"), byText.map { it.id })
         assertEquals(listOf("p2"), byTopic.map { it.id })
         assertEquals(listOf("p2"), byAuthor.map { it.id })
+    }
+
+    @Test
+    fun `search matches the title but a query starting with a hash ignores it`() {
+        val titled = posts + post("t1", "u_b", "正文里没有这个词 #别的").copy(title = "浴衣打版记")
+
+        assertEquals(listOf("t1"), CommunityQueries.search(titled, users, "打版记").map { it.id })
+        // 以 # 开头的搜索只看话题：标题里带「大衣」也搜不到
+        val coatInTitle = titled + post("t2", "u_b", "正文").copy(title = "大衣打版记")
+        assertEquals(listOf("p2"), CommunityQueries.search(coatInTitle, users, "#大衣").map { it.id })
     }
 
     @Test

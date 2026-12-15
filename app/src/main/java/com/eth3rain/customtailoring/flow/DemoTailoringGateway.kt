@@ -23,6 +23,9 @@ class DemoTailoringGateway : TailoringGateway {
             request.message.text,
             blocked = request.blocked,
             images = request.message.imagePaths.size,
+            module = request.module,
+            sourceName = request.sourceName,
+            sourceGarment = request.sourceGarment,
         )
         reply.text.chunked(4).forEach {
             emit(FlowEvent.Token(it))

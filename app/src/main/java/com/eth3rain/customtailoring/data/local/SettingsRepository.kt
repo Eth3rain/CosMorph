@@ -16,6 +16,9 @@ import java.io.IOException
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
+/**
+ * 主题深浅。应用现在固定用浅色（暗色模式去掉了，见 `MainActivity`），这个设置存着但不起作用；留着是为了以后恢复时不用迁移。
+ */
 @Serializable
 enum class ThemeMode {
     SYSTEM,
@@ -32,6 +35,7 @@ enum class FlowBackend(val label: String) {
 
 /** 全部用户设置。地址类字段为空表示尚未配置。 */
 data class AppSettings(
+    /** 存着但不起作用，见 [ThemeMode]。 */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = false,
     /** 没有填写服务地址时是否回落到演示实现。 */
@@ -41,6 +45,10 @@ data class AppSettings(
     val agentApiKey: String = "",
     val agentModel: String = "",
     val flowBackend: FlowBackend = FlowBackend.CHAT,
+    /** 大模型在对话里显示的名字；没改过时是 [DEFAULT_MODEL_NAME]。 */
+    val modelName: String = DEFAULT_MODEL_NAME,
+    /** 大模型的头像图片在应用私有目录里的路径；空串表示没选过，用默认的涂鸦头像。 */
+    val modelAvatarPath: String = "",
 ) {
     val cloudConfigured: Boolean get() = cloudBaseUrl.isNotBlank()
 
@@ -48,6 +56,25 @@ data class AppSettings(
 
     /** 固定流程：不看量体服务地址和演示模式，结果都来自内置的后端样例。 */
     val fixedFlow: Boolean get() = flowBackend == FlowBackend.FIXED
+
+    /** 大模型头像的路径；没选过是 null。 */
+    val modelAvatar: String? get() = modelAvatarPath.takeIf { it.isNotBlank() }
+
+    companion object {
+        /** 模型名字最多几个字。 */
+        const val MAX_MODEL_NAME = 12
+
+        const val DEFAULT_MODEL_NAME = "AI 助手"
+
+        /** 把输入的名字整理成存得下的样子：换行换成空格、去掉首尾的空白、最多 [MAX_MODEL_NAME] 个字；什么都没剩下时用默认名。 */
+        fun cleanModelName(raw: String): String {
+            // Windows 式的换行占两个字符（\r\n），先把它当成一个，不然会变成两个空格
+            val name = raw.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ').trim().take(MAX_MODEL_NAME)
+            // 截断的地方正好在一个表情中间（它占两个字符）时，把剩下的半个也去掉
+            val whole = if (name.isNotEmpty() && name.last().isHighSurrogate()) name.dropLast(1) else name
+            return whole.ifBlank { DEFAULT_MODEL_NAME }
+        }
+    }
 }
 
 class SettingsRepository(context: Context) {
@@ -63,6 +90,8 @@ class SettingsRepository(context: Context) {
         val AGENT_API_KEY = stringPreferencesKey("agent_api_key")
         val AGENT_MODEL = stringPreferencesKey("agent_model")
         val FLOW_BACKEND = stringPreferencesKey("flow_backend")
+        val MODEL_NAME = stringPreferencesKey("model_name")
+        val MODEL_AVATAR_PATH = stringPreferencesKey("model_avatar_path")
     }
 
     /** 读取出错时回落到默认值，避免界面卡死。 */
@@ -81,6 +110,8 @@ class SettingsRepository(context: Context) {
             prefs[Keys.AGENT_API_KEY] = next.agentApiKey.trim()
             prefs[Keys.AGENT_MODEL] = next.agentModel.trim()
             prefs[Keys.FLOW_BACKEND] = next.flowBackend.name
+            prefs[Keys.MODEL_NAME] = AppSettings.cleanModelName(next.modelName)
+            prefs[Keys.MODEL_AVATAR_PATH] = next.modelAvatarPath
         }
     }
 
@@ -93,6 +124,8 @@ class SettingsRepository(context: Context) {
         agentApiKey = this[Keys.AGENT_API_KEY] ?: "",
         agentModel = this[Keys.AGENT_MODEL] ?: "",
         flowBackend = this[Keys.FLOW_BACKEND].toEnumOrDefault(FlowBackend.CHAT),
+        modelName = AppSettings.cleanModelName(this[Keys.MODEL_NAME] ?: ""),
+        modelAvatarPath = this[Keys.MODEL_AVATAR_PATH] ?: "",
     )
 
     private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T =

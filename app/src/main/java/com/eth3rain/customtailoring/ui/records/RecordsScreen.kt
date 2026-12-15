@@ -1,19 +1,17 @@
 package com.eth3rain.customtailoring.ui.records
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.History
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -28,12 +27,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.eth3rain.customtailoring.di.AppContainer
+import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.domain.TailoringRecord
 import com.eth3rain.customtailoring.ui.appViewModel
-import com.eth3rain.customtailoring.ui.components.EmptyState
-import com.eth3rain.customtailoring.ui.components.RecordRow
-import com.eth3rain.customtailoring.ui.components.ScreenTitle
+import com.eth3rain.customtailoring.ui.components.BackTopBar
+import com.eth3rain.customtailoring.ui.components.PageCountBand
+import com.eth3rain.customtailoring.ui.components.PageEmptyState
 import com.eth3rain.customtailoring.ui.components.displayName
+import com.eth3rain.customtailoring.ui.components.inModule
+import com.eth3rain.customtailoring.ui.community.PageInk
 import kotlinx.coroutines.launch
 
 class RecordsViewModel(container: AppContainer) : ViewModel() {
@@ -50,6 +52,14 @@ class RecordsViewModel(container: AppContainer) : ViewModel() {
     }
 }
 
+/**
+ * 「我的记录」：体型、版型和试穿都保存在本机。版式参考 LOFTER 自己的作品列表（2026-12-14 对着手机上的 LOFTER 8.3.80 量的）：
+ * 返回键和标题下面是一排分类标签（全部 / 体型 / 版型 / 试穿），再下面一行浅底的计数，然后是两列卡片（见 [RecordCard]）。
+ * LOFTER 的作品卡片是图片为主的，量的时候那个账号里没有作品、卡片没量到；卡片是照着社区信息流的卡片做的，封面有图放图、没有图用渐变底加图标（见 [RecordCard]）。
+ * 这一套（分类标签、计数行、空状态）的零件在 `ui/components/ListPageChrome.kt`，「我的动态」用的也是它们。
+ * 点卡片进详情页（重命名、删除、继续对话都在那里）；卡片封面右上角的「⋯」也可以直接删除。
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RecordsScreen(
     onBack: () -> Unit,
@@ -58,47 +68,73 @@ fun RecordsScreen(
 ) {
     val vm: RecordsViewModel = appViewModel { RecordsViewModel(it) }
     val records by vm.records.collectAsStateWithLifecycle()
+    // 选中的那一类；全部时为空
+    var filter by rememberSaveable { mutableStateOf<FlowModule?>(null) }
+    val shown = remember(records, filter) { records.inModule(filter) }
     var pendingDelete by remember { mutableStateOf<TailoringRecord?>(null) }
+    val now = remember { System.currentTimeMillis() }
 
-    Column(Modifier.fillMaxSize()) {
-        ScreenTitle(
-            title = "记录",
-            subtitle = "每一次量体与设计都保存在本机",
-            onBack = onBack,
-        )
-
-        if (records.isEmpty()) {
-            EmptyState(
-                icon = Icons.Outlined.History,
-                title = "还没有记录",
-                subtitle = "完成一次量体后，结果会显示在这里",
-                modifier = Modifier
-                    .weight(1f)
-                    .navigationBarsPadding(),
-                actionLabel = "开始量体",
-                onAction = onCreate,
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .navigationBarsPadding(),
-                contentPadding = PaddingValues(bottom = 24.dp),
+    PageInk {
+        Column(Modifier.fillMaxSize()) {
+            // 标题和分类标签在同一块底色上，一直铺到状态栏后面
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow),
             ) {
-                items(records, key = { it.id }) { record ->
-                    RecordRow(
-                        record = record,
-                        onClick = { onOpen(record.id) },
-                        trailing = {
-                            IconButton(onClick = { pendingDelete = record }) {
-                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "删除记录")
-                            }
-                        },
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 88.dp, end = 20.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
+                BackTopBar(title = "我的记录", onBack = onBack)
+                RecordTabs(selected = filter, onSelect = { filter = it })
+            }
+
+            PageCountBand(recordCountLabel(filter, shown.size))
+
+            if (shown.isEmpty()) {
+                // 量体那一类和「全部」空着时可以去量体；版型、试穿要从底栏中间的加号进
+                val canMeasure = filter == null || filter == FlowModule.MEASURE
+                PageEmptyState(
+                    icon = when (filter) {
+                        FlowModule.MEASURE -> RecordKind.BODY
+                        FlowModule.PATTERN -> RecordKind.PATTERN
+                        FlowModule.TRYON -> RecordKind.TRYON
+                        null -> RecordKind.PLAIN
+                    }.icon(),
+                    title = when (filter) {
+                        FlowModule.MEASURE -> "还没有体型"
+                        FlowModule.PATTERN -> "还没有版型"
+                        FlowModule.TRYON -> "还没有试穿"
+                        null -> "还没有记录"
+                    },
+                    subtitle = when (filter) {
+                        FlowModule.MEASURE -> "完成一次量体后，量体数据会存成体型，显示在这里"
+                        FlowModule.PATTERN -> "在底栏中间的「+」里点「制版」，选一个体型就能开始"
+                        FlowModule.TRYON -> "在底栏中间的「+」里点「试穿」，选一个体型就能开始"
+                        null -> "完成一次量体后，结果会显示在这里"
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .navigationBarsPadding(),
+                    actionLabel = if (canMeasure) "开始量体" else null,
+                    onAction = if (canMeasure) onCreate else null,
+                )
+            } else {
+                LazyVerticalStaggeredGrid(
+                    columns = StaggeredGridCells.Fixed(2),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 32.dp),
+                    verticalItemSpacing = 8.dp,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(shown, key = { it.id }) { record ->
+                        RecordCard(
+                            record = record,
+                            now = now,
+                            onOpen = { onOpen(record.id) },
+                            onDelete = { pendingDelete = record },
+                        )
+                    }
                 }
             }
         }

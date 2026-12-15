@@ -194,6 +194,10 @@ data class TailoringRecord(
     val pattern: PatternResult? = null,
     /** 对话流程的状态。旧记录和只拍了照片的记录没有这一项。 */
     val flow: FlowState? = null,
+    /** 这条记录属于哪个模块（量体、制版、试穿）。拆开之前的记录没有这一项：一段对话走完全部环节。 */
+    val module: FlowModule? = null,
+    /** 制版记录用的体型、试穿记录用的版型来自哪条记录。数据是拷过来的，只用来显示来源。 */
+    val sourceId: String? = null,
     /** 对话里有演示实现给出的量体或制版数据（没接量体服务时应用自己演示了流程）。导出的文件里要标明，免得被当成真实的结果。 */
     val demoData: Boolean = false,
 ) {

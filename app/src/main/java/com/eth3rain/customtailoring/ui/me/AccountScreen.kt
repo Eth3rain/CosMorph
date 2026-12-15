@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -184,9 +185,11 @@ fun AccountScreen(
     Column(Modifier.fillMaxSize()) {
         BackTopBar(title = "账户", onBack = onBack)
 
+        // 键盘弹出来时这一段跟着缩短，表单滑得上去；不缩的话输入框和按钮被键盘挡着
         Column(
             modifier = Modifier
                 .weight(1f)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .navigationBarsPadding(),
@@ -263,7 +266,7 @@ private fun AccountCard(account: AccountState) {
                 Text("未登录云端账户", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "不登录也能量体、制版、试穿、保存和浏览社区。个人资料和量体记录都保存在这台手机上。",
+                    "不登录也能量体、制版、试穿、保存和浏览社区。个人资料和我的记录都保存在这台手机上。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

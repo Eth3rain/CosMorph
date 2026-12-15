@@ -57,6 +57,34 @@ class CommunityEventsTest {
         assertEquals(listOf("漫展", "面基", "约拍", "讲座"), EventKind.entries.map { it.label })
     }
 
+    @Test
+    fun `posters are the upcoming events that have a banner, nearest first, and only a few of them`() {
+        val banner = event("banner", EventKind.CONVENTION, startsIn = 9 * day).copy(bannerPath = "/img/banner.jpg")
+        val nearer = event("nearer", EventKind.MEETUP, startsIn = 2 * day)
+            .copy(bannerPath = "/img/nearer.jpg", bannerFigurePath = "/img/figure.jpg")
+        val finished = event("finished", EventKind.CONVENTION, startsIn = -3 * day, lasts = day).copy(bannerPath = "/img/finished.jpg")
+        val plain = event("plain", EventKind.SHOOT, startsIn = day)
+
+        // 配了背景图、还没结束的才算，人物图可有可无
+        assertEquals(listOf("nearer", "banner"), CommunityQueries.posters(listOf(banner, finished, plain, nearer), now).map { it.id })
+        assertEquals(emptyList<CommunityEvent>(), CommunityQueries.posters(listOf(plain, finished), now))
+
+        // 最多三张，开始得晚的先不放
+        val later = (4..6).map { event("e$it", EventKind.CONVENTION, startsIn = it * day).copy(bannerPath = "/img/e$it.jpg") }
+        assertEquals(listOf("nearer", "e4", "e5"), CommunityQueries.posters(later + nearer + banner, now).map { it.id })
+        assertEquals(listOf("nearer"), CommunityQueries.posters(listOf(nearer, banner), now, limit = 1).map { it.id })
+    }
+
+    @Test
+    fun `a page of the carousel maps to a poster, round and round in both directions`() {
+        assertEquals(listOf(0, 1, 0, 1), (0..3).map { CommunityQueries.posterIndex(it, 2) })
+        assertEquals(listOf(0, 1, 2, 0), (0..3).map { CommunityQueries.posterIndex(it, 3) })
+        // 往前翻，页码是负数时也落在海报上
+        assertEquals(2, CommunityQueries.posterIndex(-1, 3))
+        assertEquals(1, CommunityQueries.posterIndex(-3, 2))
+        assertEquals(0, CommunityQueries.posterIndex(7, 0))
+    }
+
     private fun at(year: Int, month: Int, day: Int, hour: Int = 10): Long =
         ZonedDateTime.of(year, month, day, hour, 0, 0, 0, ZoneId.systemDefault()).toInstant().toEpochMilli()
 
@@ -89,6 +117,15 @@ class CommunityEventsTest {
 
         val event = event("e", EventKind.MEETUP, day, going = 86)
         assertEquals(event, AppJson.decodeFromString(CommunityEvent.serializer(), AppJson.encodeToString(CommunityEvent.serializer(), event)))
+
+        // 第二版存档里的活动：有封面，没有海报
+        val oldEvent = AppJson.decodeFromString(
+            CommunityEvent.serializer(),
+            """{"id":"e_old","title":"老活动","coverPath":"/img/cover.jpg","kind":"CONVENTION","startAt":1,"endAt":2}""",
+        )
+        assertEquals("/img/cover.jpg", oldEvent.coverPath)
+        assertNull(oldEvent.bannerPath)
+        assertNull(oldEvent.bannerFigurePath)
     }
 
     @Test

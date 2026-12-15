@@ -41,9 +41,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.eth3rain.customtailoring.di.AppContainer
 import com.eth3rain.customtailoring.domain.MeasurementHints
+import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.domain.FlowStage
 import com.eth3rain.customtailoring.domain.Sex
 import com.eth3rain.customtailoring.domain.TailoringRecord
+import com.eth3rain.customtailoring.domain.holdsGarment
 import com.eth3rain.customtailoring.ui.appViewModel
 import com.eth3rain.customtailoring.ui.components.BackTopBar
 import com.eth3rain.customtailoring.ui.components.EmptyState
@@ -53,6 +55,7 @@ import com.eth3rain.customtailoring.ui.components.PatternOverviewCard
 import com.eth3rain.customtailoring.ui.components.PhotoThumb
 import com.eth3rain.customtailoring.ui.components.SectionHeader
 import com.eth3rain.customtailoring.ui.components.displayName
+import com.eth3rain.customtailoring.ui.components.isFinished
 import com.eth3rain.customtailoring.ui.components.statusLabel
 import com.eth3rain.customtailoring.util.Formats
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +68,10 @@ import kotlinx.coroutines.launch
 data class RecordDetailUiState(
     val record: TailoringRecord? = null,
     val loaded: Boolean = false,
+    /** 制版、试穿用的那条记录叫什么（体型、版型的名字）；不是从别的记录开出来，或者那条已经删了时为空。 */
+    val sourceName: String? = null,
+    /** 那条记录是一个版型（从制版接着去试穿的）；否则是体型。 */
+    val sourceIsGarment: Boolean = false,
 )
 
 class RecordDetailViewModel(
@@ -72,11 +79,14 @@ class RecordDetailViewModel(
     private val recordId: String,
 ) : ViewModel() {
     private val repository = container.records
+    private val profile = container.profile
 
     private val loaded = MutableStateFlow(false)
 
     val state: StateFlow<RecordDetailUiState> = combine(repository.records, loaded) { list, isLoaded ->
-        RecordDetailUiState(list.firstOrNull { it.id == recordId }, isLoaded)
+        val record = list.firstOrNull { it.id == recordId }
+        val source = list.firstOrNull { it.id == record?.sourceId }
+        RecordDetailUiState(record, isLoaded, source?.displayName(), source?.holdsGarment() == true)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RecordDetailUiState())
 
     init {
@@ -94,6 +104,15 @@ class RecordDetailViewModel(
         viewModelScope.launch {
             repository.delete(recordId)
             onDone()
+        }
+    }
+
+    /** 用这条记录的体型和版型开一段试穿的对话，开出来后把新记录的编号交给 [onOpened]。 */
+    fun tryOn(onOpened: (String) -> Unit) {
+        viewModelScope.launch {
+            profile.ensureLoaded()
+            val started = repository.startModule(FlowModule.TRYON, recordId, profile.current(), keepGarment = true)
+            started?.let { onOpened(it.id) }
         }
     }
 }
@@ -151,7 +170,7 @@ fun RecordDetailScreen(
                 )
             }
 
-            else -> RecordBody(record, Modifier.weight(1f))
+            else -> RecordBody(record, state.sourceName, state.sourceIsGarment, Modifier.weight(1f))
         }
 
         if (record != null) {
@@ -159,6 +178,7 @@ fun RecordDetailScreen(
                 record = record,
                 onMeasure = { onMeasure(record.id) },
                 onFlow = { onFlow(record.id) },
+                onTryOn = { vm.tryOn(onFlow) },
             )
         }
     }
@@ -202,8 +222,9 @@ fun RecordDetailScreen(
     }
 }
 
+/** [sourceName] 是制版、试穿用的那条记录的名字；[sourceIsGarment] 是它不是一个版型（否则是体型）。 */
 @Composable
-private fun RecordBody(record: TailoringRecord, modifier: Modifier = Modifier) {
+private fun RecordBody(record: TailoringRecord, sourceName: String?, sourceIsGarment: Boolean, modifier: Modifier = Modifier) {
     LazyColumn(modifier = modifier, contentPadding = PaddingValues(bottom = 24.dp)) {
         if (record.photoPaths.isNotEmpty()) {
             item {
@@ -225,6 +246,11 @@ private fun RecordBody(record: TailoringRecord, modifier: Modifier = Modifier) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 InfoChip(record.statusLabel())
+                // 用的是哪个体型、哪个版型。试穿从体型进去、衣服在对话里定的，写的是体型
+                if (sourceName != null && record.module == FlowModule.PATTERN) InfoChip("体型：$sourceName")
+                if (sourceName != null && record.module == FlowModule.TRYON) {
+                    InfoChip("${if (sourceIsGarment) "版型" else "体型"}：$sourceName")
+                }
                 Text(
                     Formats.dateTime(record.createdAt),
                     style = MaterialTheme.typography.bodySmall,
@@ -277,6 +303,7 @@ private fun RecordBottomBar(
     record: TailoringRecord,
     onMeasure: () -> Unit,
     onFlow: () -> Unit,
+    onTryOn: () -> Unit,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -289,24 +316,41 @@ private fun RecordBottomBar(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // 量体、制版、试穿都在对话里完成；开始过的对话可以直接接着聊
             val conversation = record.flow
-            Button(
-                onClick = if (conversation != null) onFlow else onMeasure,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    when {
-                        conversation?.stage == FlowStage.DONE -> "查看对话记录"
-                        conversation != null -> "继续对话（${conversation.stage.label}）"
-                        record.photoPaths.isNotEmpty() -> "继续：检查照片并开始对话"
-                        else -> "开始量体"
-                    },
-                )
-            }
-            if (conversation != null) {
-                OutlinedButton(onClick = onMeasure, modifier = Modifier.fillMaxWidth()) {
-                    Text("重新选照片")
+            when (record.module) {
+                // 制版、试穿是一段独立的对话，照片在它们用的体型那条记录里，这里不用重新选照片
+                FlowModule.PATTERN, FlowModule.TRYON -> {
+                    Button(onClick = onFlow, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (record.isFinished()) "查看对话记录" else "继续对话（${record.module.label}）")
+                    }
+                    // 版型做好了可以直接拿去试穿：带着这个版型开一段试穿的对话
+                    if (record.module == FlowModule.PATTERN && record.isFinished()) {
+                        OutlinedButton(onClick = onTryOn, modifier = Modifier.fillMaxWidth()) {
+                            Text("去试穿")
+                        }
+                    }
+                }
+
+                // 量体和拆开之前的整段对话：量体、制版、试穿都在对话里完成；开始过的对话可以直接接着聊
+                else -> {
+                    Button(
+                        onClick = if (conversation != null) onFlow else onMeasure,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            when {
+                                conversation?.stage == FlowStage.DONE -> "查看对话记录"
+                                conversation != null -> "继续对话（${conversation.stage.label}）"
+                                record.photoPaths.isNotEmpty() -> "继续：检查照片并开始对话"
+                                else -> "开始量体"
+                            },
+                        )
+                    }
+                    if (conversation != null) {
+                        OutlinedButton(onClick = onMeasure, modifier = Modifier.fillMaxWidth()) {
+                            Text("重新选照片")
+                        }
+                    }
                 }
             }
         }

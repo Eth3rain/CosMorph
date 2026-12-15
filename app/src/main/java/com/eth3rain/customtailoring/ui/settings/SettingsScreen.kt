@@ -1,5 +1,7 @@
 package com.eth3rain.customtailoring.ui.settings
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -8,9 +10,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,7 +64,9 @@ import com.eth3rain.customtailoring.data.local.FlowBackend
 import com.eth3rain.customtailoring.data.local.ThemeMode
 import com.eth3rain.customtailoring.data.remote.ConnectionTester
 import com.eth3rain.customtailoring.di.AppContainer
+import com.eth3rain.customtailoring.ui.ModelIdentitySheet
 import com.eth3rain.customtailoring.ui.appViewModel
+import com.eth3rain.customtailoring.ui.components.ModelAvatar
 import com.eth3rain.customtailoring.ui.components.ScreenTitle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -121,29 +126,20 @@ fun SettingsScreen(onBack: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val cloudTest by vm.cloudTest.collectAsStateWithLifecycle()
     val agentTest by vm.agentTest.collectAsStateWithLifecycle()
+    var showIdentity by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         ScreenTitle(title = "设置", subtitle = "量体服务、使用向导与外观", onBack = onBack)
 
+        // 键盘弹出来时列表跟着缩短，正在输的那一行滑得到键盘上面
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
+                .imePadding()
                 .navigationBarsPadding(),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
             item { SettingsSection("外观") }
-            item {
-                SettingRow(
-                    title = "主题",
-                    subtitle = "深色模式更适合夜间使用",
-                    trailing = {
-                        ThemeModeSelector(
-                            mode = settings.themeMode,
-                            onChange = { mode -> vm.update { it.copy(themeMode = mode) } },
-                        )
-                    },
-                )
-            }
             item {
                 SettingSwitch(
                     title = "跟随壁纸取色",
@@ -154,6 +150,13 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
 
             item { SettingsSection("量体服务") }
+            item {
+                ModelIdentityRow(
+                    avatarPath = settings.modelAvatar,
+                    name = settings.modelName,
+                    onClick = { showIdentity = true },
+                )
+            }
             item {
                 SettingChoice(
                     title = "后端类型",
@@ -173,7 +176,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             item {
                 SettingSwitch(
                     title = "演示模式",
-                    subtitle = "未填写量体服务地址时，用演示数据走通全部流程",
+                    subtitle = "未填写量体服务地址时，用演示数据演示量体、制版和试穿",
                     checked = settings.demoMode,
                     onCheckedChange = { value -> vm.update { it.copy(demoMode = value) } },
                 )
@@ -238,6 +241,42 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
         }
     }
+
+    if (showIdentity) {
+        ModelIdentitySheet(onDismiss = { showIdentity = false })
+    }
+}
+
+/** 「模型头像与名字」：左边是现在的头像，点这一行打开换头像和名字的面板。量体、制版、试穿和使用向导的对话共用。 */
+@Composable
+private fun ModelIdentityRow(avatarPath: String?, name: String, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(interactionSource = source, indication = LocalIndication.current, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ModelAvatar(avatarPath = avatarPath, size = 44.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("模型头像与名字", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                if (avatarPath == null) "$name · 默认头像" else name,
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = scheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable
@@ -288,9 +327,13 @@ private fun SettingSwitch(
     })
 }
 
+/**
+ * 主题深浅的三个按钮（自动 / 浅色 / 深色）。应用固定用浅色了，设置里不再有这一行（2026-12-14 用户说不要暗色模式）；
+ * 源码留着，以后想恢复时在「外观」里加回一行 [SettingRow] 就行。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ThemeModeSelector(mode: ThemeMode, onChange: (ThemeMode) -> Unit) {
+internal fun ThemeModeSelector(mode: ThemeMode, onChange: (ThemeMode) -> Unit) {
     val labels = mapOf(ThemeMode.SYSTEM to "自动", ThemeMode.LIGHT to "浅色", ThemeMode.DARK to "深色")
     SingleChoiceSegmentedButtonRow {
         ThemeMode.entries.forEachIndexed { index, item ->

@@ -38,12 +38,12 @@ class AgentActionParserTest {
 
     @Test
     fun `unknown fields in an action are ignored`() {
-        val raw = "```actions\n[{\"type\":\"NAVIGATE\",\"target\":\"home\",\"label\":\"回首页\",\"extra\":1}]\n```"
+        val raw = "```actions\n[{\"type\":\"NAVIGATE\",\"target\":\"community\",\"label\":\"回首页\",\"extra\":1}]\n```"
 
         val parsed = AgentActionParser.parse(raw)
 
         assertEquals(1, parsed.actions.size)
-        assertEquals("home", parsed.actions[0].target)
+        assertEquals("community", parsed.actions[0].target)
     }
 
     @Test
@@ -69,7 +69,7 @@ class AgentActionParserTest {
         // 服务可能返回这个版本已经不认识的 type，不能连累同一块里的其他操作
         val raw = "```actions\n" +
             "[{\"type\":\"TELEPORT\",\"target\":\"x\",\"label\":\"传送\"}," +
-            "{\"type\":\"NAVIGATE\",\"target\":\"home\",\"label\":\"回首页\"}]\n```"
+            "{\"type\":\"NAVIGATE\",\"target\":\"community\",\"label\":\"回首页\"}]\n```"
 
         val parsed = AgentActionParser.parse(raw)
 
@@ -78,7 +78,7 @@ class AgentActionParserTest {
 
     @Test
     fun `actions without a label are dropped`() {
-        val raw = "```actions\n[{\"type\":\"NAVIGATE\",\"target\":\"home\",\"label\":\"  \"}]\n```"
+        val raw = "```actions\n[{\"type\":\"NAVIGATE\",\"target\":\"community\",\"label\":\"  \"}]\n```"
 
         assertTrue(AgentActionParser.parse(raw).actions.isEmpty())
     }

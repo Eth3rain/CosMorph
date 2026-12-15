@@ -1,5 +1,6 @@
 package com.eth3rain.customtailoring.ui.navigation
 
+import com.eth3rain.customtailoring.domain.FlowModule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -9,9 +10,9 @@ import org.junit.Test
 class RoutesTest {
 
     @Test
-    fun `the tab page is the root and holds exactly the three bottom tabs`() {
-        // 底部导航栏按这个集合切换标签页；量体等详情页不在这里面
-        assertEquals(setOf(Routes.HOME, Routes.COMMUNITY, Routes.ME), Routes.topLevel)
+    fun `the tab page is the root and holds exactly the two bottom tabs`() {
+        // 底部导航栏按这个集合切换标签页；中间的加号和量体等详情页不在这里面
+        assertEquals(setOf(Routes.COMMUNITY, Routes.ME), Routes.topLevel)
         assertFalse(Routes.topLevel.contains(Routes.MAIN))
         assertFalse(Routes.topLevel.contains(Routes.MEASURE))
         assertFalse(Routes.topLevel.contains(Routes.AGENT))
@@ -24,14 +25,26 @@ class RoutesTest {
     }
 
     @Test
+    fun `the page listing who I follow is a fixed page under Me`() {
+        // 「我的」里「关注」那个数点进去的页面
+        assertEquals("following", Routes.FOLLOWING)
+        assertFalse(Routes.FOLLOWING in Routes.topLevel)
+    }
+
+    @Test
     fun `page names used by the guide resolve to routes`() {
         // 协议里写的是页面名，这里换成真正的路由
-        assertEquals(Routes.HOME, Routes.fromGuide("home"))
         assertEquals(Routes.COMMUNITY, Routes.fromGuide("community"))
         assertEquals(Routes.ME, Routes.fromGuide("me"))
         assertEquals(Routes.RECORDS, Routes.fromGuide("records"))
         assertEquals(Routes.SETTINGS, Routes.fromGuide("settings"))
         assertEquals(Routes.measure(), Routes.fromGuide("measure"))
+    }
+
+    @Test
+    fun `the guide can no longer send the user to the removed workbench`() {
+        // 工作台 2026-12-12 删掉了。旧的向导服务如果还说去 home，不能打开任何页面
+        assertNull(Routes.fromGuide("home"))
     }
 
     @Test
@@ -96,6 +109,28 @@ class RoutesTest {
     @Test
     fun `the guide can open the community search page`() {
         assertEquals(Routes.SEARCH, Routes.fromGuide("search"))
+    }
+
+    @Test
+    fun `the picker page names the module that needs a source`() {
+        assertEquals("pick/PATTERN", Routes.pick(FlowModule.PATTERN))
+        assertEquals("pick/TRYON", Routes.pick(FlowModule.TRYON))
+        assertTrue(Routes.PICK.endsWith("/{module}"))
+        assertFalse(Routes.PICK in Routes.topLevel)
+
+        assertEquals(FlowModule.PATTERN, Routes.pickModule("PATTERN"))
+        assertEquals(FlowModule.TRYON, Routes.pickModule("TRYON"))
+        // 量体不用选；认不出的名字不对应任何模块
+        assertNull(Routes.pickModule("MEASURE"))
+        assertNull(Routes.pickModule(null))
+        assertNull(Routes.pickModule("pattern/P1"))
+    }
+
+    @Test
+    fun `the guide can send the user to patterning and trying on`() {
+        // 两个都要先选一个体型、版型，所以去的是选择页
+        assertEquals(Routes.pick(FlowModule.PATTERN), Routes.fromGuide("pattern"))
+        assertEquals(Routes.pick(FlowModule.TRYON), Routes.fromGuide("tryon"))
     }
 
     @Test

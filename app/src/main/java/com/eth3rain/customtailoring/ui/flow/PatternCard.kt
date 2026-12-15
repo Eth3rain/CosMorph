@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Fullscreen
@@ -60,6 +62,7 @@ import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.PatternSource
 import com.eth3rain.customtailoring.domain.Sex
+import com.eth3rain.customtailoring.engine.GarmentMeasures
 import com.eth3rain.customtailoring.render.DraftPalette
 import com.eth3rain.customtailoring.render.PatternDraft
 import com.eth3rain.customtailoring.render.PatternDraftPainter
@@ -69,6 +72,7 @@ import com.eth3rain.customtailoring.render.PRINT_INK
 import com.eth3rain.customtailoring.render.PRINT_PAPER
 import com.eth3rain.customtailoring.ui.components.InfoChip
 import com.eth3rain.customtailoring.util.Formats
+import com.eth3rain.customtailoring.util.WheelNumber
 import java.io.File
 import kotlin.math.min
 
@@ -165,9 +169,9 @@ internal fun PatternCard(
         }
         if (pattern.sizeSpec.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
-            SpecGrid(pattern)
+            SpecGrid(pattern, onTune = tunable(pattern, context))
         }
-        DesignAdjustments(pattern)
+        DesignAdjustments(pattern, onTune = tunable(pattern, context))
         if (pattern.notes.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             pattern.notes.forEach { note ->
@@ -194,11 +198,16 @@ private fun sourceLabel(pattern: FlowPattern): String? = when {
 }
 
 /**
- * 定款式的两种方式：发一张参考图，或者自己勾勒。
- * 按钮只是把图片带进对话，后面的事还是大模型来做。
+ * 定衣服的两种方式：发一张参考图，或者自己勾勒。
+ * 按钮只是把图片带进对话，后面的事还是大模型来做。[tryOn] 为真时是在试穿模块里，说法按试穿来。
  */
 @Composable
-internal fun PatternWays(modifier: Modifier = Modifier, onPickImage: () -> Unit, onSketch: () -> Unit) {
+internal fun PatternWays(
+    modifier: Modifier = Modifier,
+    tryOn: Boolean = false,
+    onPickImage: () -> Unit,
+    onSketch: () -> Unit,
+) {
     Column(modifier.fillMaxWidth()) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onPickImage, modifier = Modifier.weight(1f)) {
@@ -214,20 +223,24 @@ internal fun PatternWays(modifier: Modifier = Modifier, onPickImage: () -> Unit,
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            "发一张参考图，说「就照图片上的效果来」；或者自己勾个大概，再说要什么。直接打字告诉我也可以。",
+            if (tryOn) {
+                "发一张参考图，说「就照图片上的效果来」；或者自己勾个大概。直接告诉我也可以，比如「试穿一件衬衫」。"
+            } else {
+                "发一张参考图，说「就照图片上的效果来」；或者自己勾个大概，再说要什么。直接打字告诉我也可以。"
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
-/** 还没有制版数据时的制版方式卡：只有两种方式的入口。 */
+/** 还没有衣服时的定衣服方式卡：只有两种方式的入口。制版里叫「制版方式」，试穿里叫「想试穿什么」。 */
 @Composable
-internal fun PatternWaysCard(onPickImage: () -> Unit, onSketch: () -> Unit) {
+internal fun PatternWaysCard(tryOn: Boolean = false, onPickImage: () -> Unit, onSketch: () -> Unit) {
     DataCard {
-        Text("制版方式", style = MaterialTheme.typography.titleSmall)
+        Text(if (tryOn) "想试穿什么" else "制版方式", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(12.dp))
-        PatternWays(onPickImage = onPickImage, onSketch = onSketch)
+        PatternWays(tryOn = tryOn, onPickImage = onPickImage, onSketch = onSketch)
     }
 }
 
@@ -254,10 +267,14 @@ private fun ReferenceRow(source: PatternSource, paths: List<String>) {
     }
 }
 
-/** 成品规格表：两列排开的「名称 数值」。 */
+/** 卡片上的数字现在能不能点开滚轮调：在改衣服的阶段才行（见 [CardContext.sizeEditable]）；版型是后端给的时改不了。 */
+internal fun tunable(pattern: FlowPattern, context: CardContext): ((WheelNumber) -> Unit)? =
+    context.onTune.takeIf { context.sizeEditable && pattern.artifacts == null }
+
+/** 成品规格表：两列排开的「名称 数值」。[onTune] 给了时每一行都能点开滚轮调，数值后面带一个小箭头。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SpecGrid(pattern: FlowPattern) {
+private fun SpecGrid(pattern: FlowPattern, onTune: ((WheelNumber) -> Unit)? = null) {
     FlowRow(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -265,7 +282,22 @@ private fun SpecGrid(pattern: FlowPattern) {
         maxItemsInEachRow = 2,
     ) {
         pattern.sizeSpec.forEach { item ->
-            Row(Modifier.weight(1f).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            val tune = onTune
+            Row(
+                Modifier
+                    .weight(1f)
+                    .then(if (tune != null) Modifier.heightIn(min = 36.dp) else Modifier.padding(vertical = 4.dp))
+                    .then(
+                        if (tune != null) {
+                            Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable(onClickLabel = "用滚轮调整${item.name}") { tune(WheelNumber.size(item.name, item.valueCm)) }
+                        } else {
+                            Modifier
+                        },
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(item.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 Text(
                     Formats.cm(item.valueCm),
@@ -273,6 +305,14 @@ private fun SpecGrid(pattern: FlowPattern) {
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.End,
                 )
+                if (tune != null) {
+                    Icon(
+                        Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp).size(18.dp),
+                    )
+                }
             }
         }
     }
@@ -308,24 +348,48 @@ internal fun GarmentHeadline(pattern: FlowPattern, modifier: Modifier = Modifier
     }
 }
 
-/** 模型给过的设计参数（衣长、袖长等），一行标签。长度的叫法按品类来：裤装是裤长、裙装是裙长。模型没给的项不显示。 */
+/**
+ * 衣服的几个尺寸，一行标签：长度（上装叫衣长，在裤装叫裤长、在裙装叫裙长）、袖长、领围、下摆、松量。
+ * 平时只列大模型给过的设计参数。给了 [measures] 时（试穿卡上没有规格表）没给过的那几项也列出来，
+ * 用按量体数据推算的数，这件衣服有哪些尺寸一眼看得到。松量没有对应的规格，还是只列给过的。
+ * [onTune] 给了时点一枚标签就打开滚轮调。标签多了放不下就换一行。
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DesignAdjustments(pattern: FlowPattern, modifier: Modifier = Modifier) {
+internal fun DesignAdjustments(
+    pattern: FlowPattern,
+    modifier: Modifier = Modifier,
+    measures: GarmentMeasures? = null,
+    onTune: ((WheelNumber) -> Unit)? = null,
+) {
     val design = pattern.design
-    val items = listOf(
-        pattern.spec.category.lengthLabel to design.lengthCm,
-        "袖长" to design.sleeveLengthCm,
-        "领围" to design.collarCm,
-        "下摆" to design.hemCm,
-        "松量" to design.easeCm,
-    ).mapNotNull { (label, value) -> value?.let { "$label ${Formats.trim(it)} cm" } }
+    val lengthLabel = pattern.spec.category.lengthLabel
+    val items = listOfNotNull(
+        (design.lengthCm ?: measures?.lengthCm)?.let { lengthLabel to WheelNumber.size(lengthLabel, it) },
+        (design.sleeveLengthCm ?: measures?.takeIf { it.has("袖长") }?.sleeveLengthCm)?.let { "袖长" to WheelNumber.size("袖长", it) },
+        (design.collarCm ?: measures?.takeIf { it.has("领围") }?.cm("领围"))?.let { "领围" to WheelNumber.size("领围", it) },
+        (design.hemCm ?: measures?.takeIf { it.has("下摆") }?.cm("下摆"))?.let { "下摆" to WheelNumber.size("下摆", it) },
+        design.easeCm?.let { "松量" to WheelNumber.ease(it) },
+    )
     if (items.isEmpty()) return
 
     Spacer(Modifier.height(8.dp))
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.forEach {
+    FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items.forEach { (label, number) ->
             InfoChip(
-                it,
+                "${label} ${Formats.plain(number.value)} cm",
+                modifier = if (onTune != null) {
+                    Modifier
+                        .clip(MaterialTheme.shapes.extraSmall)
+                        .clickable(onClickLabel = "用滚轮调整$label") { onTune(number) }
+                        .padding(vertical = 2.dp)
+                } else {
+                    Modifier
+                },
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             )

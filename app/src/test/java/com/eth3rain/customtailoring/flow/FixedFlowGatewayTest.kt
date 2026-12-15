@@ -11,6 +11,7 @@ import com.eth3rain.customtailoring.domain.EngineKind
 import com.eth3rain.customtailoring.domain.FlowBlock
 import com.eth3rain.customtailoring.domain.FlowEvent
 import com.eth3rain.customtailoring.domain.FlowMessage
+import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.domain.FlowPanel
 import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.FlowProfile
@@ -27,6 +28,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,10 +71,21 @@ class FixedFlowGatewayTest {
         text: String,
         blocked: String? = null,
         images: List<String> = emptyList(),
+        module: FlowModule? = null,
+        history: List<FlowMessage> = emptyList(),
     ): Pair<String, FlowBlock> {
         val gateway = FixedFlowGateway(sample = { sample })
         val collected = gateway
-            .chat(FlowRequest(state, photos = emptyList(), history = emptyList(), message = FlowMessage(0, FlowRole.USER, text, imagePaths = images), blocked = blocked))
+            .chat(
+                FlowRequest(
+                    state,
+                    photos = emptyList(),
+                    history = history,
+                    message = FlowMessage(0, FlowRole.USER, text, imagePaths = images),
+                    blocked = blocked,
+                    module = module,
+                ),
+            )
             .toList()
         assertEquals(FlowEvent.Done, collected.last())
         return collected.filterIsInstance<FlowEvent.Token>().joinToString("") { it.text } to
@@ -233,6 +246,100 @@ class FixedFlowGatewayTest {
 
         assertTrue(text, text.startsWith("好的，我们还在「资料」这一步"))
         assertNull(block.stage)
+    }
+
+    @Test
+    fun `measuring alone hands in the job and stops at the measurements`() = runTest {
+        val (text, block) = events(FlowState(profile = confirmed), "下一步", module = FlowModule.MEASURE)
+
+        assertEquals(FlowStage.MEASURE, block.stage)
+        assertNotNull(block.measurements)
+        assertTrue(text, text.contains("任务已提交给后端"))
+        assertTrue(text, text.contains("存为你的体型"))
+        // 量体模块到量体为止：不提醒说「下一步」
+        assertFalse(text, text.contains("确认没问题就说「下一步」"))
+        assertFalse(block.suggestions.contains("下一步"))
+
+        val (later, still) = events(atMeasure(), "下一步", module = FlowModule.MEASURE)
+
+        assertNull(still.stage)
+        assertNull(still.pattern)
+        assertTrue(later, later.contains("去试穿"))
+        assertFalse(later, later.contains("「下一步」"))
+    }
+
+    @Test
+    fun `patterning alone gives the sample pattern at once and goes no further`() = runTest {
+        val start = FlowState(stage = FlowStage.PATTERN, profile = confirmed, measurements = fixedMeasurements(confirmed, sample))
+
+        val (text, block) = events(start, FlowModule.PATTERN.opening(), module = FlowModule.PATTERN)
+
+        assertEquals(FlowStage.PATTERN, block.stage)
+        assertTrue(block.pattern?.fromBackend == true)
+        assertTrue(text, text.contains("6 片裁片"))
+        assertTrue(text, text.contains("版型已经保存了"))
+        assertTrue(text, text.contains("去试穿"))
+
+        val (again, still) = events(start.copy(pattern = block.pattern!!), "下一步", module = FlowModule.PATTERN)
+
+        assertNull(still.stage)
+        assertNull(still.pattern)
+        assertTrue(again, again.contains("版型已经保存了"))
+        assertFalse(again, again.contains("「下一步」"))
+
+        val (withImage, unchanged) = events(start.copy(pattern = block.pattern!!), "就照这张图", images = listOf("/photos/ref.jpg"), module = FlowModule.PATTERN)
+
+        assertNull(unchanged.pattern)
+        assertTrue(withImage, withImage.startsWith("收到你的图片。"))
+    }
+
+    @Test
+    fun `trying on alone shows the renders at once and next saves`() = runTest {
+        val start = FlowState(
+            stage = FlowStage.TRYON,
+            profile = confirmed,
+            measurements = fixedMeasurements(confirmed, sample),
+            pattern = fixedPattern(sample),
+        )
+
+        val (text, block) = events(start, FlowModule.TRYON.opening(), module = FlowModule.TRYON)
+
+        assertNull(block.stage)
+        assertNull(block.pattern)
+        assertTrue(text, text.contains("正面和背面各一张"))
+        assertEquals(listOf("下一步"), block.suggestions)
+
+        // 已经说过话了：不再重复介绍，也不会改衣服
+        val talked = listOf(FlowMessage(1, FlowRole.USER, FlowModule.TRYON.opening()), FlowMessage(2, FlowRole.ASSISTANT, "好的"))
+        val (later, still) = events(start, "袖子剪短一点", module = FlowModule.TRYON, history = talked)
+
+        assertNull(still.stage)
+        assertTrue(later, later.contains("固定流程不支持在对话里改衣服"))
+        assertFalse(later, later.contains("正面和背面各一张"))
+
+        val (done, saved) = events(start, "下一步", module = FlowModule.TRYON)
+
+        assertEquals(FlowStage.DONE, saved.stage)
+        assertEquals(DemoFlow.EXPORTS, saved.exports)
+        assertTrue(done, done.contains("保存"))
+    }
+
+    @Test
+    fun `trying on from a body puts on the sample suit at once`() = runTest {
+        // 试穿不依赖制版：只拿着体型进来时，固定流程直接给样例那一份
+        val bare = FlowState(stage = FlowStage.TRYON, profile = confirmed, measurements = fixedMeasurements(confirmed, sample))
+
+        val (text, block) = events(bare, FlowModule.TRYON.opening(withGarment = false), module = FlowModule.TRYON)
+
+        assertNull(block.stage)
+        assertTrue(block.pattern?.fromBackend == true)
+        assertTrue(text, text.contains("正面和背面各一张"))
+        assertEquals(listOf("下一步"), block.suggestions)
+
+        val (done, saved) = events(bare.copy(pattern = block.pattern!!), "下一步", module = FlowModule.TRYON)
+
+        assertEquals(FlowStage.DONE, saved.stage)
+        assertTrue(done, done.contains("保存"))
     }
 
     @Test

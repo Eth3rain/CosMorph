@@ -1,10 +1,11 @@
 package com.eth3rain.customtailoring.ui.community
 
+import com.eth3rain.customtailoring.domain.Post
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 瀑布流卡片上从动态文字里取标题、取图片比例的规则。 */
+/** 瀑布流卡片上取标题、取图片比例的规则。 */
 class FeedCardsTest {
 
     @Test
@@ -25,6 +26,16 @@ class FeedCardsTest {
     @Test
     fun `surrounding spaces are trimmed`() {
         assertEquals("正文", feedTitle("  正文  #话题"))
+    }
+
+    @Test
+    fun `the shown title prefers the author's own title`() {
+        val post = Post(id = "p1", authorId = "u_a", createdAt = 0, text = "正文的第一句 #话题", title = "作者起的标题")
+
+        assertEquals("作者起的标题", postTitle(post))
+        // 加标题之前发的动态：用正文里第一个话题之前的那一句；开头就是话题时用第一个话题
+        assertEquals("正文的第一句", postTitle(post.copy(title = "")))
+        assertEquals("#量体打卡", postTitle(post.copy(text = "#量体打卡 开头就是话题", topics = listOf("量体打卡"), title = "")))
     }
 
     @Test

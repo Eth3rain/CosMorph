@@ -7,11 +7,16 @@ import com.eth3rain.customtailoring.domain.CommunityQueries
 import com.eth3rain.customtailoring.domain.CommunityRepository
 import com.eth3rain.customtailoring.domain.CommunityUser
 import com.eth3rain.customtailoring.domain.MAX_COMMENT_TEXT
+import com.eth3rain.customtailoring.domain.MAX_POST_CONTENT
 import com.eth3rain.customtailoring.domain.MAX_POST_IMAGES
 import com.eth3rain.customtailoring.domain.MAX_POST_TEXT
+import com.eth3rain.customtailoring.domain.MAX_POST_TITLE
+import com.eth3rain.customtailoring.domain.MAX_POST_VIDEOS
 import com.eth3rain.customtailoring.domain.Post
 import com.eth3rain.customtailoring.domain.PostDraft
 import com.eth3rain.customtailoring.domain.PostTopics
+import com.eth3rain.customtailoring.domain.PostZone
+import com.eth3rain.customtailoring.markdown.MediaKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,9 +48,9 @@ data class CommunityData(
  * 这些写入只有云端账户能做，本地账户只能浏览：[canInteract] 返回否时，写入类的操作什么都不改。
  */
 class LocalCommunityRepository(
-    communityFile: File,
+    private val communityFile: File,
     json: Json,
-    /** 删除不再被任何动态、用户或活动引用的图片文件。 */
+    /** 删除不再被任何动态、用户或活动引用的图片、视频文件。 */
     private val deleteImage: (String) -> Unit = {},
     /** 演示内容用的配图：返回「图片键 → 文件路径」。取不到的图就不配。 */
     private val demoImages: suspend () -> Map<String, String> = { emptyMap() },
@@ -56,6 +61,9 @@ class LocalCommunityRepository(
     private val store = JsonFileStore(communityFile, CommunityData.serializer(), json) { CommunityData() }
 
     private val mutex = Mutex()
+
+    /** 配图目录扫过一遍了没有（见 [sweepOrphans]）。 */
+    private var swept = false
 
     private val _posts = MutableStateFlow<List<Post>>(emptyList())
 
@@ -87,41 +95,53 @@ class LocalCommunityRepository(
     override suspend fun publish(draft: PostDraft): Post? {
         // 本地账户只能浏览社区
         if (!canInteract()) return null
-        val text = draft.text.trim().take(MAX_POST_TEXT)
-        val images = draft.imagePaths.take(MAX_POST_IMAGES)
-        val post = Post(
+        val post = settle(draft).copy(
             id = UUID.randomUUID().toString(),
             authorId = CommunityUser.ME,
             createdAt = System.currentTimeMillis(),
-            text = text,
-            imagePaths = images,
-            topics = PostTopics.extract(text),
-            // 没有配图的动态谈不上「用作拍摄示例」
-            allowAsExample = draft.allowAsExample && images.isNotEmpty(),
         )
         change { data -> data.copy(posts = listOf(post) + data.posts) }
         return post
     }
 
-    override suspend fun update(id: String, text: String, allowAsExample: Boolean) {
+    override suspend fun update(id: String, draft: PostDraft) {
         if (!canInteract()) return
-        val clean = text.trim().take(MAX_POST_TEXT)
+        val next = settle(draft)
         change { data ->
             data.copy(
-                posts = data.posts.map {
-                    // 只能改自己的动态；没有配图时授权没有意义
-                    if (it.id == id && isMine(it)) {
-                        it.copy(
-                            text = clean,
-                            topics = PostTopics.extract(clean),
-                            allowAsExample = allowAsExample && it.imagePaths.isNotEmpty(),
-                        )
-                    } else {
-                        it
-                    }
-                },
+                // 只能改自己的动态
+                posts = data.posts.map { if (it.id == id && isMine(it)) next.copy(id = it.id, authorId = it.authorId, createdAt = it.createdAt) else it },
             )
         }
+    }
+
+    /**
+     * 把交上来的内容按规矩收一遍：文字、正文和标题的长短，图片和视频的数目（置顶的也算），
+     * 置顶的视频和置顶的图只能留一个，没有照片的动态谈不上「用作拍摄示例」。
+     */
+    private fun settle(draft: PostDraft): Post {
+        val rich = draft.content.isNotBlank()
+        val text = draft.text.trim().take(if (rich) MAX_POST_CONTENT else MAX_POST_TEXT)
+        val video = draft.coverVideo?.takeIf { it.isNotBlank() }
+        val covers = draft.covers.filter { it.isNotBlank() }.distinct().takeIf { video == null }.orEmpty().take(MAX_POST_IMAGES)
+        // 置顶的图排在正文里的图前面，一起数上限：超出了先少正文里的
+        val images = (covers + draft.imagePaths).distinct().take(MAX_POST_IMAGES)
+        val videos = (listOfNotNull(video) + draft.videoPaths).distinct().take(MAX_POST_VIDEOS)
+        return Post(
+            id = "",
+            authorId = "",
+            createdAt = 0,
+            text = text,
+            imagePaths = images,
+            topics = PostTopics.extract(text),
+            allowAsExample = draft.allowAsExample && images.isNotEmpty(),
+            title = draft.title.trim().take(MAX_POST_TITLE),
+            zone = draft.zone,
+            content = if (rich) draft.content.trim().take(MAX_POST_CONTENT) else "",
+            cover = video,
+            covers = covers,
+            videoPaths = videos,
+        )
     }
 
     override suspend fun delete(id: String) {
@@ -215,15 +235,25 @@ class LocalCommunityRepository(
             outdated -> DemoCommunity.upgrade(stored, demoImages())
             else -> stored
         }
+        // 信息流靠 id 认每一条动态和评论：存档里万一有 id 重复的（旧版本的升级留下过），只留第一份，否则列表会崩
+        val cleaned = seeded.copy(
+            posts = seeded.posts.distinctBy { it.id },
+            comments = seeded.comments.distinctBy { it.id },
+        )
         // 演示活动都结束了：按现在的时间重新排一遍，活动列表不会一直空着
-        val finished = seeded.events.isNotEmpty() && seeded.events.all { it.endAt < System.currentTimeMillis() }
-        val current = if (finished) DemoCommunity.rollEvents(seeded) else seeded
+        val finished = cleaned.events.isNotEmpty() && cleaned.events.all { it.endAt < System.currentTimeMillis() }
+        val current = if (finished) DemoCommunity.rollEvents(cleaned) else cleaned
         val next = transform(current)
-        // 第一次载入、升级、活动重排都要落盘：否则每次启动都会重新准备一遍演示配图、重做升级，
-        // 重排过的活动时间也会一直往后跳
-        if (next != current || !stored.seeded || outdated || finished) store.write(next)
+        // 和文件里的不一样就写回去（第一次载入、升级、去掉重复的、活动重排都在内）：不写的话每次启动都会重新准备一遍
+        // 演示配图、重做升级，重排过的活动时间也会一直往后跳
+        if (next != stored) store.write(next)
         // 被换掉的演示配图和头像已经没有人用了
         dropUnusedImages(stored, next)
+        // 第一次读进来：配图目录里谁都没引用的文件清掉
+        if (!swept) {
+            swept = true
+            sweepOrphans(next)
+        }
         _posts.value = next.posts.sortedByDescending { it.createdAt }
         _users.value = next.users.associateBy { it.id }
         _comments.value = next.comments.sortedByDescending { it.createdAt }
@@ -233,26 +263,46 @@ class LocalCommunityRepository(
     }
 
     /**
-     * 旧数据里有、新数据里没有人引用的图片，交给 [deleteImage]：升级时被换掉的演示配图，
-     * 或者本人删掉的动态的配图（同一张图可能被别的动态引用，只删没人用的）。
+     * 旧数据里有、新数据里没有人引用的图片和视频，交给 [deleteImage]：升级时被换掉的演示配图，
+     * 或者本人删掉、改掉的动态里的图和视频（同一张图可能被别的动态引用，只删没人用的）。
      */
     private fun dropUnusedImages(old: CommunityData, next: CommunityData) {
-        val before = buildSet {
-            old.posts.forEach { addAll(it.imagePaths) }
-            old.users.forEach {
-                it.avatarPath?.let(::add)
-                it.coverPath?.let(::add)
-            }
-            old.events.forEach { it.coverPath?.let(::add) }
-        }
-        val used = buildSet {
-            next.posts.forEach { addAll(it.imagePaths) }
-            next.users.forEach {
-                it.avatarPath?.let(::add)
-                it.coverPath?.let(::add)
-            }
-            next.events.forEach { it.coverPath?.let(::add) }
-        }
-        (before - used).forEach(deleteImage)
+        (picturesOf(old) - picturesOf(next)).forEach(deleteImage)
     }
+
+    /** 这份数据用到的全部图片和视频：动态的（置顶和正文里的）、用户的头像和主页封面、活动的封面和海报。 */
+    private fun picturesOf(data: CommunityData): Set<String> = buildSet {
+        data.posts.forEach { addAll(it.mediaPaths) }
+        data.users.forEach {
+            it.avatarPath?.let(::add)
+            it.coverPath?.let(::add)
+        }
+        data.events.forEach {
+            it.coverPath?.let(::add)
+            it.bannerPath?.let(::add)
+            it.bannerFigurePath?.let(::add)
+        }
+    }
+
+    /**
+     * 配图目录里谁都没引用的图片和视频，交给 [deleteImage]：发布页开着的时候应用被杀掉，
+     * 刚导进来、还没跟着动态存下的文件就没人认领了。只认图片和视频的扩展名，别的文件（数据文件和它的备份）不动；
+     * 刚写出来的文件可能正在导入，也先留着。
+     */
+    private fun sweepOrphans(data: CommunityData) {
+        val used = picturesOf(data)
+        val now = System.currentTimeMillis()
+        communityFile.parentFile?.listFiles()?.forEach { file ->
+            val fresh = now - file.lastModified() < FRESH_FILE_MS
+            if (file.isFile && !fresh && file.extension.lowercase() in MEDIA_EXTENSIONS && file.absolutePath !in used) {
+                deleteImage(file.absolutePath)
+            }
+        }
+    }
+
+    /** 算得上图片或视频的扩展名。 */
+    private val MEDIA_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "mp4", "mov", "m4v", "3gp", "mkv", "webm", "avi", "ts")
+
+    /** 写出来不到这么久（毫秒）的文件不算没人要。 */
+    private val FRESH_FILE_MS = 60_000L
 }

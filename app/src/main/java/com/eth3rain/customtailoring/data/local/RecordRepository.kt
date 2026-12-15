@@ -1,6 +1,9 @@
 package com.eth3rain.customtailoring.data.local
 
+import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.domain.TailoringRecord
+import com.eth3rain.customtailoring.domain.UserProfile
+import com.eth3rain.customtailoring.domain.startModule
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,10 +61,28 @@ class RecordRepository(
         return _records.value.firstOrNull()
     }
 
-    /** 新建一条空记录。 */
-    suspend fun create(): TailoringRecord {
+    /**
+     * 新建一条空记录，属于 [module]。选照片是量体的第一步，所以新记录默认属于量体。
+     */
+    suspend fun create(module: FlowModule = FlowModule.MEASURE): TailoringRecord {
         val now = System.currentTimeMillis()
-        return save(TailoringRecord(id = UUID.randomUUID().toString(), createdAt = now))
+        return save(TailoringRecord(id = UUID.randomUUID().toString(), createdAt = now, module = module))
+    }
+
+    /**
+     * 从 [sourceId] 这条记录开出 [module] 的新对话，用的是它的体型。
+     * [keepGarment] 为真时把它的版型一起带过去（从制版接着去试穿）。
+     * 原来的记录已经删了，或者它里面没有要用的数据时，返回 null。
+     */
+    suspend fun startModule(
+        module: FlowModule,
+        sourceId: String,
+        userProfile: UserProfile,
+        keepGarment: Boolean = false,
+    ): TailoringRecord? {
+        val source = get(sourceId) ?: return null
+        val started = source.startModule(module, UUID.randomUUID().toString(), System.currentTimeMillis(), userProfile, keepGarment)
+        return started?.let { save(it) }
     }
 
     suspend fun save(record: TailoringRecord): TailoringRecord {

@@ -58,19 +58,21 @@ import com.eth3rain.customtailoring.render3d.TryOnScene
 import com.eth3rain.customtailoring.render3d.ViewPreset
 import kotlin.math.min
 
-/** 试穿卡里的模型：人体和穿在外面的衣服。 */
-private data class TryOnFigure(val body: BodyProfile, val garment: GarmentShape?)
+/** 试穿卡里的模型：人体、穿在外面的衣服，以及这件衣服的尺寸（制版数据不合常理、算不出来时是 null）。 */
+private data class TryOnFigure(val body: BodyProfile, val garment: GarmentShape?, val measures: GarmentMeasures?)
 
 /** 按制版数据摆出试穿的模型。制版数据不合常理时画不出衣服，就只放人体。 */
 private fun tryOnFigure(pattern: FlowPattern, body: BodyMeasurements, sex: Sex): TryOnFigure {
     val profile = BodyProfiles.from(body, sex)
-    val garment = runCatching { GarmentShapes.from(profile, GarmentMeasures(pattern, body, sex)) }.getOrNull()
-    return TryOnFigure(profile, garment)
+    val measures = runCatching { GarmentMeasures(pattern, body, sex) }.getOrNull()
+    val garment = measures?.let { runCatching { GarmentShapes.from(profile, it) }.getOrNull() }
+    return TryOnFigure(profile, garment, measures)
 }
 
 /**
  * 三维试穿卡：用户穿着这件衣服的三维模型，可以转动、缩放。
  * 衣服按制版数据画（[GarmentShapes]），在对话里改了袖长、衣长、袖型、领型、版型或颜色，它跟着更新。
+ * 试穿模块不摆制版数据卡，这件衣服的几个尺寸列在模型下面：点一枚就打开滚轮调（见 [WheelSheet](com.eth3rain.customtailoring.ui.components.WheelSheet)），和直接说话是一回事。
  * 版型是后端直接给的时（[FlowPattern.artifacts]）没有对应的模型，改为显示后端的渲染图，见 [TryOnRenders]。
  */
 @Composable
@@ -82,6 +84,7 @@ internal fun TryOnCard(pattern: FlowPattern, body: BodyMeasurements, context: Ca
     val sex = context.profile.sex.takeIf { it != Sex.UNSPECIFIED } ?: Sex.MALE
     val figure = remember(pattern, body, sex) { tryOnFigure(pattern, body, sex) }
     var zoomed by remember { mutableStateOf(false) }
+    val tunable = tunable(pattern, context)
 
     DataCard(padding = 8.dp) {
         Text("三维试穿", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp))
@@ -108,10 +111,14 @@ internal fun TryOnCard(pattern: FlowPattern, body: BodyMeasurements, context: Ca
         Spacer(Modifier.height(12.dp))
         Column(Modifier.padding(horizontal = 8.dp)) {
             GarmentHeadline(pattern)
-            DesignAdjustments(pattern)
+            DesignAdjustments(pattern, measures = figure.measures, onTune = tunable)
             Spacer(Modifier.height(8.dp))
             Text(
-                "想改哪里直接说，比如「${pattern.exampleEdit()}」「换个颜色」，模型会跟着更新。",
+                if (tunable != null) {
+                    "点上面的数字可以用滚轮调；直接说也行，比如「${pattern.exampleEdit()}」「换个颜色」，模型会跟着更新。"
+                } else {
+                    "想改哪里直接说，比如「${pattern.exampleEdit()}」「换个颜色」，模型会跟着更新。"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

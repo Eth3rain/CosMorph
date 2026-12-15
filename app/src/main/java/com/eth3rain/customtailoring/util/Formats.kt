@@ -1,5 +1,7 @@
 package com.eth3rain.customtailoring.util
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -26,6 +28,10 @@ object Formats {
     fun trim(value: Double): String =
         if (value == value.toLong().toDouble()) value.toLong().toString()
         else String.format(Locale.US, "%.1f", value)
+
+    /** 滚轮上和滚轮发出的那句话里的数字：整数不带小数点，否则最多两位小数、末尾的 0 不写（43、43.5、43.25）。 */
+    fun plain(value: Double): String =
+        BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
 
     fun dateTime(epochMs: Long): String =
         SimpleDateFormat("yyyy年M月d日 HH:mm", Locale.CHINA).format(Date(epochMs))

@@ -3,6 +3,7 @@ package com.eth3rain.customtailoring.flow
 import com.eth3rain.customtailoring.domain.CollarType
 import com.eth3rain.customtailoring.domain.Fit
 import com.eth3rain.customtailoring.domain.FlowProfile
+import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.domain.FlowRequest
 import com.eth3rain.customtailoring.domain.FlowStage
 import com.eth3rain.customtailoring.domain.FlowState
@@ -382,5 +383,199 @@ class DemoFlowTest {
         assertEquals(GarmentCategory.COAT, coat.spec.category)
         assertEquals(50.0, coat.design.sleeveLengthCm!!, 1e-6)
         assertEquals(50.0, coat.sizeSpec.first { it.name == "袖长" }.valueCm, 1e-6)
+    }
+
+    @Test
+    fun `any row of the size spec can be set by talking, several in one sentence`() {
+        val current = state(FlowStage.PATTERN).pattern!!
+        val edited = requireNotNull(DemoFlow.reply(state(FlowStage.PATTERN), "袖长改为 58 厘米，袖口改为 24 厘米").block?.pattern)
+
+        assertEquals(58.0, edited.sizeSpec.first { it.name == "袖长" }.valueCm, 1e-6)
+        assertEquals(58.0, edited.design.sleeveLengthCm!!, 1e-6)
+        assertEquals(24.0, edited.sizeSpec.first { it.name == "袖口" }.valueCm, 1e-6)
+        assertNotEquals(24.0, current.sizeSpec.first { it.name == "袖口" }.valueCm)
+        // 袖口没有对应的设计参数，只改规格表里的那一行
+        assertNull(edited.design.hemCm)
+        assertEquals(current.sizeSpec.filter { it.name !in listOf("袖长", "袖口") }, edited.sizeSpec.filter { it.name !in listOf("袖长", "袖口") })
+
+        // 数据卡上的滚轮发出的就是这种句子：不带「改」字也认
+        val shoulder = requireNotNull(DemoFlow.reply(state(FlowStage.PATTERN), "肩宽改为 43 厘米").block?.pattern)
+        assertEquals(43.0, shoulder.sizeSpec.first { it.name == "肩宽" }.valueCm, 1e-6)
+    }
+
+    @Test
+    fun `ease starts from the fit when it is changed by talking`() {
+        val start = state(FlowStage.PATTERN)
+        val more = requireNotNull(DemoFlow.reply(start, "松量加大 2 厘米").block?.pattern)
+        assertEquals(Fit.REGULAR.easeCm + 2.0, more.design.easeCm!!, 1e-6)
+        assertEquals(start.pattern!!.sizeSpec, more.sizeSpec)
+
+        val less = requireNotNull(DemoFlow.reply(start.copy(pattern = more), "松量改为 6 厘米").block?.pattern)
+        assertEquals(6.0, less.design.easeCm!!, 1e-6)
+    }
+
+    @Test
+    fun `the sentence the wheel sends changes the measurement it names`() {
+        val reply = DemoFlow.reply(state(FlowStage.MEASURE), "肩宽改为 43 厘米")
+        val measurements = requireNotNull(reply.block?.measurements)
+
+        assertEquals(43.0, measurements[MeasureId.SHOULDER]!!, 0.0)
+        assertTrue(reply.text.startsWith("已把肩宽从"))
+
+        val weighing = requireNotNull(DemoFlow.reply(state(FlowStage.MEASURE), "体重改为 62.5 公斤", module = FlowModule.MEASURE).block?.measurements)
+        assertEquals(62.5, weighing[MeasureId.WEIGHT]!!, 0.0)
+    }
+
+    // ─────────────────────────────── 三个独立的模块 ───────────────────────────────
+
+    /** 模块进来时的状态：带着上一个模块的结果，还没说过话。 */
+    private fun startOf(stage: FlowStage, profile: FlowProfile = confirmed) = state(stage, profile).let { current ->
+        when (stage) {
+            FlowStage.PATTERN -> current.copy(pattern = null)
+            else -> current
+        }
+    }
+
+    @Test
+    fun `measuring alone stops at the measurements and keeps them as a body`() {
+        val done = DemoFlow.reply(startOf(FlowStage.INFO), "下一步", module = FlowModule.MEASURE)
+
+        assertEquals(FlowStage.MEASURE, done.block?.stage)
+        assertFalse(done.block?.measurements?.isEmpty ?: true)
+        assertTrue(done.text, done.text.contains("存为你的体型"))
+        // 量体做完直接去试穿，不再指向制版
+        assertTrue(done.text, done.text.contains("去试穿"))
+        assertFalse(done.text, done.text.contains("去制版"))
+        // 做完就停：不再提醒说「下一步」
+        assertFalse("下一步" in done.suggestions)
+
+        // 之后再怎么说「下一步」也不出制版数据
+        val again = DemoFlow.reply(state(FlowStage.MEASURE), "下一步", module = FlowModule.MEASURE)
+
+        assertNull(again.block)
+        assertFalse(again.text, again.text.contains("「下一步」"))
+        assertTrue(again.text, again.text.contains("去试穿"))
+
+        // 体型还能接着调
+        val before = state(FlowStage.MEASURE).measurements!!
+        val adjusted = DemoFlow.reply(state(FlowStage.MEASURE), "肩宽调大 1 厘米", module = FlowModule.MEASURE)
+
+        assertEquals(before[MeasureId.SHOULDER]!! + 1.0, adjusted.block?.measurements!![MeasureId.SHOULDER]!!, 1e-6)
+        assertNull(adjusted.block?.stage)
+        assertTrue(adjusted.text, adjusted.text.contains("去试穿"))
+    }
+
+    @Test
+    fun `patterning alone asks what to make first and stops at the pattern`() {
+        val opening = DemoFlow.reply(startOf(FlowStage.PATTERN), FlowModule.PATTERN.opening(), module = FlowModule.PATTERN)
+
+        assertNull(opening.block)
+        assertTrue(opening.text, opening.text.contains("想做一件什么样的衣服"))
+        assertTrue(opening.text, opening.text.contains("男 · 170 cm · 65 kg"))
+
+        // 选好的体型有名字时，第一句话说出来
+        val named = DemoFlow.reply(startOf(FlowStage.PATTERN), FlowModule.PATTERN.opening(), module = FlowModule.PATTERN, sourceName = "爸爸")
+
+        assertTrue(named.text, named.text.contains("体型「爸爸」（男 · 170 cm · 65 kg）"))
+
+        // 默认就是衬衫：说了要衬衫也要给出版型，不能当成「没说要改什么」
+        val shirt = DemoFlow.reply(startOf(FlowStage.PATTERN), "做一件衬衫", module = FlowModule.PATTERN)
+
+        assertEquals(GarmentCategory.SHIRT, shirt.block?.pattern?.spec?.category)
+        assertNull(shirt.block?.stage)
+        assertTrue(shirt.text, shirt.text.contains("去试穿"))
+        assertFalse("下一步" in shirt.suggestions)
+
+        val jacket = DemoFlow.reply(startOf(FlowStage.PATTERN), "换成西装外套", module = FlowModule.PATTERN)
+
+        assertEquals(GarmentCategory.JACKET, jacket.block?.pattern?.spec?.category)
+
+        // 还没说要做什么就说「下一步」：请他先说要做什么衣服
+        val early = DemoFlow.reply(startOf(FlowStage.PATTERN), "下一步", module = FlowModule.PATTERN)
+
+        assertNull(early.block)
+        assertTrue(early.text, early.text.contains("先告诉我想要什么衣服"))
+
+        // 带了参考图进来：先按衬衫出一版
+        val reference = DemoFlow.reply(startOf(FlowStage.PATTERN), "就照这张图来", images = 1, module = FlowModule.PATTERN)
+
+        assertTrue(reference.text.startsWith("收到参考图"))
+        assertEquals(GarmentCategory.SHIRT, reference.block?.pattern?.spec?.category)
+
+        // 版型出来之后说「下一步」：不去试穿
+        val next = DemoFlow.reply(state(FlowStage.PATTERN), "下一步", module = FlowModule.PATTERN)
+
+        assertNull(next.block)
+        assertTrue(next.text, next.text.contains("去试穿"))
+        assertFalse("下一步" in next.suggestions)
+
+        val shorter = DemoFlow.reply(state(FlowStage.PATTERN), "换成短袖", module = FlowModule.PATTERN)
+
+        assertEquals(SleeveType.SHORT, shorter.block?.pattern?.design?.sleeveType)
+        assertNull(shorter.block?.stage)
+        assertTrue(shorter.text, shorter.text.contains("去试穿"))
+        assertFalse("下一步" in shorter.suggestions)
+    }
+
+    @Test
+    fun `trying on alone introduces the garment and next leads to saving`() {
+        val opening = DemoFlow.reply(state(FlowStage.TRYON), FlowModule.TRYON.opening(), module = FlowModule.TRYON)
+
+        assertNull(opening.block)
+        assertTrue(opening.text, opening.text.startsWith("这是这件衬衫的三维试穿"))
+
+        // 从制版接着来的，说得出用的是哪个版型；只拿着体型进来的不说版型
+        val named = DemoFlow.reply(state(FlowStage.TRYON), FlowModule.TRYON.opening(), module = FlowModule.TRYON, sourceName = "爸爸的西装", sourceGarment = true)
+        val fromBody = DemoFlow.reply(state(FlowStage.TRYON), FlowModule.TRYON.opening(), module = FlowModule.TRYON, sourceName = "爸爸")
+
+        assertTrue(named.text, named.text.startsWith("这是版型「爸爸的西装」的三维试穿"))
+        assertTrue(fromBody.text, fromBody.text.startsWith("这是这件衬衫的三维试穿"))
+        assertTrue("下一步" in opening.suggestions)
+
+        val done = DemoFlow.reply(state(FlowStage.TRYON), "下一步", module = FlowModule.TRYON)
+
+        assertEquals(FlowStage.DONE, done.block?.stage)
+        assertEquals(DemoFlow.EXPORTS, done.block?.exports)
+    }
+
+    @Test
+    fun `trying on from a body asks what to wear first and then puts it on`() {
+        // 试穿不依赖制版：只拿着体型进来时还没有衣服
+        val bare = state(FlowStage.TRYON).copy(pattern = null)
+        val opening = DemoFlow.reply(bare, FlowModule.TRYON.opening(withGarment = false), module = FlowModule.TRYON)
+
+        assertNull(opening.block)
+        assertTrue(opening.text, opening.text.contains("想试穿一件什么样的衣服"))
+        assertTrue(opening.text, opening.text.contains("男 · 170 cm · 65 kg"))
+        assertTrue("试穿一件衬衫" in opening.suggestions)
+
+        // 选好的体型有名字时，第一句话说出来，说的是体型不是版型
+        val named = DemoFlow.reply(bare, "我想试穿一件衣服", module = FlowModule.TRYON, sourceName = "爸爸")
+
+        assertTrue(named.text, named.text.contains("体型「爸爸」（男 · 170 cm · 65 kg）"))
+
+        // 说了想试什么就穿上
+        val shirt = DemoFlow.reply(bare, "试穿一件衬衫", module = FlowModule.TRYON)
+
+        assertEquals(GarmentCategory.SHIRT, shirt.block?.pattern?.spec?.category)
+        assertNull(shirt.block?.stage)
+        assertTrue(shirt.text, shirt.text.contains("给你穿上一件衬衫"))
+        assertTrue(shirt.text, shirt.text.contains("「下一步」去保存"))
+
+        val trousers = DemoFlow.reply(bare, "试穿一条裤子", module = FlowModule.TRYON)
+
+        assertEquals(GarmentCategory.TROUSER, trousers.block?.pattern?.spec?.category)
+
+        // 带了参考图进来：先按衬衫穿上
+        val reference = DemoFlow.reply(bare, "就照这张图来", images = 1, module = FlowModule.TRYON)
+
+        assertTrue(reference.text.startsWith("收到参考图"))
+        assertEquals(GarmentCategory.SHIRT, reference.block?.pattern?.spec?.category)
+
+        // 还没有衣服就说「下一步」：没有可以保存的
+        val early = DemoFlow.reply(bare, "下一步", module = FlowModule.TRYON)
+
+        assertNull(early.block)
+        assertTrue(early.text, early.text.contains("还没有衣服"))
     }
 }

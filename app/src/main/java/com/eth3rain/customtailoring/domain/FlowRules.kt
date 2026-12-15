@@ -68,8 +68,16 @@ object FlowRules {
     /**
      * 模型声明要进入 [requested] 阶段时，前端决定放行还是拦下。
      * [state] 是并入这一轮数据之后、阶段还没变的状态；[userText] 是用户刚说的那句话。
+     * [limit] 是这段对话走到哪个阶段为止：独立模块只做自己那些环节，模型想越过终点就拦下。
+     * 不传时走到保存为止（拆开之前的一段对话走完全部环节）。
      */
-    fun check(current: FlowStage, requested: FlowStage, state: FlowState, userText: String): Advance {
+    fun check(
+        current: FlowStage,
+        requested: FlowStage,
+        state: FlowState,
+        userText: String,
+        limit: FlowStage = FlowStage.DONE,
+    ): Advance {
         val nextLabel = next(current)?.label ?: ""
         val basicRule = "只有用户明确说「下一步」时才能进入下一阶段"
         return when {
@@ -77,6 +85,12 @@ object FlowRules {
             requested.ordinal < current.ordinal -> blocked(
                 "流程不能退回到「${requested.label}」，请继续「${current.label}」这一步",
                 "流程不能往回走，现在还在「${current.label}」这一步",
+            )
+
+            requested.ordinal > limit.ordinal -> blocked(
+                "这段对话只做到「${limit.label}」为止，「${requested.label}」不在这里做。不要把 stage 往后写，" +
+                    "继续把「${current.label}」这一步做好",
+                "这里只做到「${limit.label}」，再往后的环节在别的模块里",
             )
 
             requested != next(current) -> blocked(
@@ -115,6 +129,12 @@ object FlowRules {
                     "还没有制版数据，不能进入试穿。请先把制版数据发给用户",
                     "还没有制版数据，制版之后才能试穿",
                 )
+
+            // 试穿可以只拿着体型进来，衣服在对话里定：还没有衣服就没有可保存的内容
+            requested == FlowStage.DONE && state.pattern == null -> blocked(
+                "还没有衣服，没有可以保存的内容。请先问用户想试穿什么衣服，在 pattern 里给出制版数据",
+                "还没有衣服。先说说想试穿什么，穿上了再说「下一步」",
+            )
 
             else -> Advance.Allowed(FlowStage.DONE)
         }

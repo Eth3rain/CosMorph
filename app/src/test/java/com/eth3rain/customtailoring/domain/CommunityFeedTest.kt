@@ -1,10 +1,12 @@
 package com.eth3rain.customtailoring.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 信息流的排序、分类入口和每个分类里的动态。 */
+/** 信息流的排序、三档标签和「分区」里的板块、每个板块里的动态。 */
 class CommunityFeedTest {
 
     private val hour = 3_600_000L
@@ -12,13 +14,20 @@ class CommunityFeedTest {
     /** 固定的「现在」。 */
     private val now = 100L * 24 * hour
 
-    private fun post(id: String, likes: Int, ageHours: Long, topics: List<String> = emptyList()) = Post(
+    private fun post(
+        id: String,
+        likes: Int,
+        ageHours: Long,
+        topics: List<String> = emptyList(),
+        zone: PostZone? = null,
+    ) = Post(
         id = id,
         authorId = "u_a",
         createdAt = now - ageHours * hour,
         text = id,
         likeCount = likes,
         topics = topics,
+        zone = zone,
     )
 
     @Test
@@ -66,13 +75,18 @@ class CommunityFeedTest {
     }
 
     @Test
-    fun `a topic category only shows posts with that topic`() {
-        val kimono = post("kimono", likes = 1, ageHours = 1, topics = listOf("和服", "浴衣"))
-        val other = post("other", likes = 9, ageHours = 1, topics = listOf("礼服"))
-        val category = FeedCategory(label = "和服", topic = "和服")
+    fun `a post zone only shows posts published in that zone`() {
+        val showcase = post("showcase", likes = 1, ageHours = 1, topics = listOf("和服", "浴衣"), zone = PostZone.SHOWCASE)
+        val guide = post("guide", likes = 9, ageHours = 1, topics = listOf("礼服"), zone = PostZone.GUIDE)
+        val unzoned = post("unzoned", likes = 20, ageHours = 1, topics = listOf("和服"), zone = null)
+        val category = FeedCategory.of(PostZone.SHOWCASE)
 
-        assertEquals(listOf("kimono"), CommunityQueries.forCategory(listOf(other, kimono), category, now = now).map { it.id })
-        assertEquals(listOf("kimono"), CommunityQueries.inTopic(listOf(other, kimono), "浴衣").map { it.id })
+        // 分区只看发动态时选的分区；没选分区的哪一档都不进，但照样在「探索」里
+        assertEquals(listOf("showcase"), CommunityQueries.forCategory(listOf(guide, unzoned, showcase), category, now = now).map { it.id })
+        assertEquals(listOf("guide"), CommunityQueries.inZone(listOf(guide, unzoned, showcase), PostZone.GUIDE).map { it.id })
+        assertEquals(emptyList<Post>(), CommunityQueries.inZone(listOf(guide, unzoned, showcase), PostZone.HELP))
+        // 话题筛选还按正文里的 #话题
+        assertEquals(listOf("showcase"), CommunityQueries.inTopic(listOf(guide, showcase), "浴衣").map { it.id })
     }
 
     @Test
@@ -87,27 +101,31 @@ class CommunityFeedTest {
     }
 
     @Test
-    fun `the recommend category shows everything`() {
+    fun `the explore tier shows everything`() {
         val posts = listOf(post("a", likes = 1, ageHours = 1), post("b", likes = 2, ageHours = 2))
 
         assertEquals(posts, CommunityQueries.forCategory(posts, FeedCategory.RECOMMEND, sort = FeedSort.LATEST, now = now))
     }
 
     @Test
-    fun `categories start with recommend following and events, then hot topics`() {
-        val categories = CommunityQueries.categories(listOf("和服", "量体打卡", "礼服", "别的"))
+    fun `zones are the four post zones followed by events`() {
+        val zones = CommunityQueries.zones()
 
-        assertEquals(listOf("推荐", "关注", "漫展活动", "和服", "量体打卡", "礼服"), categories.map { it.label })
-        assertEquals(listOf("和服", "量体打卡", "礼服"), categories.drop(3).map { it.topic })
-        // 漫展活动这个分类不带话题
-        assertNull(FeedCategory.EVENTS.topic)
-        assertEquals(true, FeedCategory.EVENTS.events)
+        assertEquals(listOf("作品展示", "教程攻略", "求助问答", "闲聊同好", "漫展活动"), zones.map { it.label })
+        assertEquals(PostZone.entries, zones.take(4).map { it.zone })
+        assertTrue(zones.take(4).none { it.events })
+        // 漫展活动是最后一个，不对应动态分区，是按活动算的
+        assertEquals(FeedCategory.EVENTS, zones.last())
+        assertNull(FeedCategory.EVENTS.zone)
+        assertTrue(FeedCategory.EVENTS.events)
     }
 
     @Test
-    fun `there are always the three fixed categories`() {
-        assertEquals(3, CommunityQueries.categories(emptyList()).size)
-        // 负数也不出错
-        assertEquals(3, CommunityQueries.categories(listOf("和服"), count = -1).size)
+    fun `only the explore and following tiers are outside zones`() {
+        assertEquals(listOf("探索", "关注"), listOf(FeedCategory.RECOMMEND.label, FeedCategory.FOLLOWING.label))
+        assertFalse(FeedCategory.RECOMMEND.isZone)
+        assertFalse(FeedCategory.FOLLOWING.isZone)
+        assertTrue(FeedCategory.EVENTS.isZone)
+        assertTrue(PostZone.entries.all { FeedCategory.of(it).isZone })
     }
 }

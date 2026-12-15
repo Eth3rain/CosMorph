@@ -15,6 +15,7 @@ okhttp = "5.5.1"
 coil = "3.6.3"
 sceneview = "4.76.0"
 junit = "4.13.2"
+commonmark = "0.33.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -51,6 +52,12 @@ coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref 
 sceneview = { group = "io.github.sceneview", name = "sceneview", version.ref = "sceneview" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+
+# Markdown 解析（CommonMark 加表格、删除线、任务列表三个扩展），给动态正文用
+commonmark = { group = "org.commonmark", name = "commonmark", version.ref = "commonmark" }
+commonmark-tables = { group = "org.commonmark", name = "commonmark-ext-gfm-tables", version.ref = "commonmark" }
+commonmark-strikethrough = { group = "org.commonmark", name = "commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
+commonmark-tasklist = { group = "org.commonmark", name = "commonmark-ext-task-list-items", version.ref = "commonmark" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -43,13 +43,16 @@ import java.io.File
 fun rememberImageRatio(path: String?, fallback: Float = 0.75f): Float {
     val ratio by produceState(fallback, path) {
         if (path == null) return@produceState
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        value = withContext(Dispatchers.IO) {
-            BitmapFactory.decodeFile(path, bounds)
-            if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth.toFloat() / bounds.outHeight else fallback
-        }
+        value = withContext(Dispatchers.IO) { imageRatio(path) ?: fallback }
     }
     return ratio
+}
+
+/** 图片自己的宽高比（宽 ÷ 高）：只读文件头，不解码整张图；读不出来返回空。要读文件，别在主线程上调。 */
+fun imageRatio(path: String): Float? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    return if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth.toFloat() / bounds.outHeight else null
 }
 
 /** 卡片里的一张本地图片：给了 [ratio] 就先按它占位；图片裁满整个区域，加载之前显示底色。 */

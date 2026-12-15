@@ -1,31 +1,32 @@
 package com.eth3rain.customtailoring.ui.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.SmartToy
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FabPosition
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -36,10 +37,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -51,34 +55,48 @@ import androidx.navigation.navArgument
 import com.eth3rain.customtailoring.ui.agent.AgentScreen
 import com.eth3rain.customtailoring.ui.community.CommunityScreen
 import com.eth3rain.customtailoring.ui.community.ComposeScreen
+import com.eth3rain.customtailoring.ui.community.EventDetailScreen
+import com.eth3rain.customtailoring.ui.community.FollowingScreen
 import com.eth3rain.customtailoring.ui.community.MyPostsScreen
 import com.eth3rain.customtailoring.ui.community.PostDetailScreen
 import com.eth3rain.customtailoring.ui.community.SearchScreen
 import com.eth3rain.customtailoring.ui.community.TopicScreen
 import com.eth3rain.customtailoring.ui.community.UserPageScreen
+import com.eth3rain.customtailoring.ui.appViewModel
+import com.eth3rain.customtailoring.ui.components.BarTab
 import com.eth3rain.customtailoring.ui.components.LocalSnackbarHostState
-import com.eth3rain.customtailoring.ui.home.HomeScreen
+import com.eth3rain.customtailoring.ui.components.PlusKey
+import com.eth3rain.customtailoring.ui.components.TabIcons
+import com.eth3rain.customtailoring.ui.components.barBottomInset
+import com.eth3rain.customtailoring.domain.FlowModule
+import com.eth3rain.customtailoring.domain.unfinishedConversation
 import com.eth3rain.customtailoring.ui.me.AccountScreen
 import com.eth3rain.customtailoring.ui.me.MeScreen
 import com.eth3rain.customtailoring.ui.me.ProfileScreen
 import com.eth3rain.customtailoring.ui.measure.MeasureScreen
+import com.eth3rain.customtailoring.ui.plus.PlusMenu
+import com.eth3rain.customtailoring.ui.plus.PlusMenuViewModel
+import com.eth3rain.customtailoring.ui.plus.ResumeDialog
 import com.eth3rain.customtailoring.ui.records.RecordDetailScreen
 import com.eth3rain.customtailoring.ui.records.RecordsScreen
+import com.eth3rain.customtailoring.ui.records.SourcePickerScreen
 import com.eth3rain.customtailoring.ui.settings.SettingsScreen
 import com.eth3rain.customtailoring.ui.flow.FlowScreen
 import com.eth3rain.customtailoring.ui.flow.SketchScreen
 
 private class TopLevelDestination(
     val route: String,
+    /** 这一格的名字。底栏上只有图标、不显示字，名字只给读屏软件读。 */
     val label: String,
     val icon: ImageVector,
-    val selectedIcon: ImageVector,
+    /** 选中时图标后面探出来的那一团淡色。 */
+    val dot: Color,
 )
 
 private val topLevelDestinations = listOf(
-    TopLevelDestination(Routes.HOME, "工作台", Icons.Outlined.Home, Icons.Filled.Home),
-    TopLevelDestination(Routes.COMMUNITY, "社区", Icons.Outlined.Forum, Icons.Filled.Forum),
-    TopLevelDestination(Routes.ME, "我的", Icons.Outlined.Person, Icons.Filled.Person),
+    // 原来的「社区」挪到最左边，改叫「首页」
+    TopLevelDestination(Routes.COMMUNITY, "首页", TabIcons.home, dot = Color(0xFFF5AFD4)),
+    TopLevelDestination(Routes.ME, "我的", TabIcons.me, dot = Color(0xFFBDF3DF)),
 )
 
 /**
@@ -86,7 +104,7 @@ private val topLevelDestinations = listOf(
  *
  * - 外层管详情页。标签页面在最底下，量体、记录、设置、使用向导等详情页在它上面整屏滑入滑出。
  *   这样进出详情页时，底部导航栏随标签页面一起移动，不会在原地伸缩挤压页面。
- * - 内层管三个标签页，之间只做淡入淡出。
+ * - 内层管两个标签页（首页、我的），之间只做淡入淡出。底部导航栏中间的加号不是标签页：点开是量体、试穿、制版的菜单（`ui/plus/PlusMenu.kt`）。
  *
  * 返回手势进行中时页面跟着手指滑动，松手后从当前位置继续滑完，两段用的是同一套过渡。
  */
@@ -200,6 +218,40 @@ fun MainScreen() {
                             onBack = ::back,
                             onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                             onSketch = { navController.navigate(Routes.sketch(entry.arguments?.getString("recordId").orEmpty())) },
+                            // 「去试穿」开出的是另一条记录的对话：用它换掉这一页，返回时直接回到标签页面
+                            onOpenFlow = { nextId ->
+                                navController.navigate(Routes.flow(nextId)) {
+                                    popUpTo(Routes.MAIN)
+                                }
+                            },
+                        )
+                    }
+                }
+
+                composable(
+                    route = Routes.PICK,
+                    arguments = listOf(navArgument("module") {
+                        type = NavType.StringType
+                        defaultValue = FlowModule.PATTERN.name
+                    }),
+                ) { entry ->
+                    Page {
+                        SourcePickerScreen(
+                            // 路由里写的是量体、或者认不出的名字时，当成制版
+                            module = Routes.pickModule(entry.arguments?.getString("module")) ?: FlowModule.PATTERN,
+                            onBack = ::back,
+                            // 选好就开出了一段新对话：用它换掉这一页，返回时直接回到标签页面
+                            onOpenFlow = { nextId ->
+                                navController.navigate(Routes.flow(nextId)) {
+                                    popUpTo(Routes.MAIN)
+                                }
+                            },
+                            // 一个都没有时的「去量体」
+                            onOpen = { route ->
+                                navController.navigate(route) {
+                                    popUpTo(Routes.MAIN)
+                                }
+                            },
                         )
                     }
                 }
@@ -265,6 +317,18 @@ fun MainScreen() {
                 }
 
                 composable(
+                    route = Routes.EVENT,
+                    arguments = listOf(navArgument("eventId") { type = NavType.StringType }),
+                ) { entry ->
+                    Page {
+                        EventDetailScreen(
+                            eventId = entry.arguments?.getString("eventId").orEmpty(),
+                            onBack = ::back,
+                        )
+                    }
+                }
+
+                composable(
                     route = Routes.RECORD_DETAIL,
                     arguments = listOf(navArgument("recordId") { type = NavType.StringType }),
                 ) { entry ->
@@ -289,6 +353,12 @@ fun MainScreen() {
 
                 composable(Routes.PROFILE) {
                     Page { ProfileScreen(onBack = ::back) }
+                }
+
+                composable(Routes.FOLLOWING) {
+                    Page {
+                        FollowingScreen(onBack = ::back, onOpen = navController::navigate)
+                    }
                 }
 
                 composable(Routes.RECORDS) {
@@ -337,7 +407,10 @@ private fun Page(content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** 三个底部标签页，连同底部导航栏和使用向导按钮。 */
+/**
+ * 底部的两个标签页（首页、我的），中间是加号和它的菜单，连同底部导航栏。
+ * 「使用向导」已收进「我的」页的入口里，不再放悬浮按钮。
+ */
 @Composable
 private fun MainTabsScreen(
     pendingTab: String?,
@@ -354,71 +427,143 @@ private fun MainTabsScreen(
         onTabConsumed()
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            Column {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    topLevelDestinations.forEach { destination ->
-                        val selected = currentRoute == destination.route
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { tabController.navigateTopLevel(destination.route) },
-                            icon = {
-                                Icon(
-                                    if (selected) destination.selectedIcon else destination.icon,
-                                    contentDescription = null,
-                                )
-                            },
-                            label = {
-                                Text(
-                                    destination.label,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                        )
+    // 加号菜单：点了哪个入口、这个模块有没有没聊完的对话。有的话先问是接着聊还是重新开始
+    val plusVm: PlusMenuViewModel = appViewModel { PlusMenuViewModel(it) }
+    val records by plusVm.records.collectAsStateWithLifecycle()
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
+    // 记下正在问的是哪个模块；用户选完或者取消后清掉
+    var asking by rememberSaveable { mutableStateOf<FlowModule?>(null) }
+    val askedModule = asking
+    val pending = askedModule?.let { module -> remember(records, module) { unfinishedConversation(records, module) } }
+
+    // 从头开始之后去哪一页，由加号菜单的状态机决定：收起菜单和询问，打开那一页
+    LaunchedEffect(plusVm) {
+        plusVm.opened.collect { route ->
+            asking = null
+            menuOpen = false
+            onOpenDetail(route)
+        }
+    }
+
+    fun pick(module: FlowModule) {
+        if (unfinishedConversation(records, module) != null) asking = module else plusVm.start(module)
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    // 不用 Material3 的 NavigationBar：它固定有 80dp 高，这里要的是 bilibili 底栏那样的 53dp
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            // 横屏时导航按键或圆角屏幕的边缘在左边、右边
+                            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
+                            // 手势导航时底栏一直铺到屏幕底（bilibili、LOFTER 都这样），三键导航时让出那一条按键
+                            .padding(bottom = barBottomInset())
+                            // 高度按最高的一项算（至少是 53dp）。定下了高度，里面每一格才能放心地撑满它，三个图标才落在同一条线上
+                            .height(IntrinsicSize.Min),
+                    ) {
+                        // 底栏上只有图标、没有字：小房子、加号、笑脸各占三分之一，都在各自那一格的正中，所以一样大、等距
+                        topLevelDestinations.forEachIndexed { index, destination ->
+                            if (index > 0) PlusSlot { menuOpen = true }
+                            BarTab(
+                                label = destination.label,
+                                icon = destination.icon,
+                                dot = destination.dot,
+                                selected = currentRoute == destination.route,
+                                onClick = { tabController.navigateTopLevel(destination.route) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                            )
+                        }
                     }
                 }
+            },
+        ) { innerPadding ->
+            // 状态栏那一条不在这里统一留白，交给各个标签页自己处理：首页的粉紫顶栏和「我的」的平整底色都要铺到状态栏后面。
+            val layoutDirection = LocalLayoutDirection.current
+            NavHost(
+                navController = tabController,
+                startDestination = Routes.COMMUNITY,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = innerPadding.calculateStartPadding(layoutDirection),
+                        end = innerPadding.calculateEndPadding(layoutDirection),
+                        bottom = innerPadding.calculateBottomPadding(),
+                    ),
+                enterTransition = { tabFadeIn() },
+                exitTransition = { tabFadeOut() },
+                popEnterTransition = { tabFadeIn() },
+                popExitTransition = { tabFadeOut() },
+                predictivePopEnterTransition = { tabFadeIn() },
+                predictivePopExitTransition = { tabFadeOut() },
+            ) {
+                composable(Routes.COMMUNITY) {
+                    CommunityScreen(onOpen = onOpenDetail)
+                }
+                composable(Routes.ME) {
+                    MeScreen(onOpen = onOpenDetail)
+                }
             }
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { onOpenDetail(Routes.AGENT) },
-                icon = { Icon(Icons.Outlined.SmartToy, contentDescription = null) },
-                text = { Text("使用向导") },
-                // 悬浮按钮的文字不会自动进入无障碍树，这里显式补上
-                modifier = Modifier.semantics { contentDescription = "打开使用向导" },
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-        },
-        floatingActionButtonPosition = FabPosition.End,
-    ) { innerPadding ->
-        NavHost(
-            navController = tabController,
-            startDestination = Routes.HOME,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            enterTransition = { tabFadeIn() },
-            exitTransition = { tabFadeOut() },
-            popEnterTransition = { tabFadeIn() },
-            popExitTransition = { tabFadeOut() },
-            predictivePopEnterTransition = { tabFadeIn() },
-            predictivePopExitTransition = { tabFadeOut() },
-        ) {
-            composable(Routes.HOME) {
-                HomeScreen(onNavigate = onOpenDetail)
-            }
-            composable(Routes.COMMUNITY) {
-                CommunityScreen(onOpen = onOpenDetail)
-            }
-            composable(Routes.ME) {
-                MeScreen(onOpen = onOpenDetail)
-            }
+
+            // 加号菜单开着的时候，返回键先收起菜单。这一句必须写在上面这个 NavHost 的后面：
+            // 同时有多个 BackHandler 时，组合得晚的那个先接到返回键；而 Scaffold 的内容（包括这个 NavHost）
+            // 是在布局时才组合的，所以写在 Scaffold 外面的 PlusMenu 里的 BackHandler 排在它前面，接不到返回键——
+            // 在「我的」上菜单没收起，底下反倒退回了「首页」（2026-12-12 出过）。
+            BackHandler(enabled = menuOpen) { menuOpen = false }
         }
+
+        // 加号菜单盖在整个标签页和底部导航栏上面
+        PlusMenu(
+            visible = menuOpen,
+            onDismiss = { menuOpen = false },
+            onPick = { pick(it.flow) },
+        )
+        if (askedModule != null && pending != null) {
+            ResumeDialog(
+                unfinished = pending,
+                module = askedModule,
+                onResume = {
+                    asking = null
+                    menuOpen = false
+                    onOpenDetail(Routes.flow(pending.id))
+                },
+                onRestart = {
+                    asking = null
+                    plusVm.start(askedModule)
+                },
+                onCancel = { asking = null },
+            )
+        }
+    }
+}
+
+/**
+ * 底部导航栏中间那一格：点它打开加号菜单，里面是线框的加号。
+ *
+ * 这里写 `fillMaxHeight()` 是安全的，前提是外面那一行用 `height(IntrinsicSize.Min)` 定了高度：
+ * Scaffold 给底部栏的高度上限是整个屏幕那么高，如果那一行自己不定高度，撑满高度的子项会连白底的导航栏一起长到整屏，把页面全盖住
+ * （2026-12-12 出过这个错）。现在那一行的高度等于最高的一项（至少是 53dp），这一格撑满它，加号由 `Box` 竖直居中。
+ */
+@Composable
+private fun RowScope.PlusSlot(onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
+            // 读屏软件要知道这一格是干什么的
+            .semantics { contentDescription = "量体、试穿和制版" },
+        contentAlignment = Alignment.Center,
+    ) {
+        PlusKey(pressed = source)
     }
 }
 

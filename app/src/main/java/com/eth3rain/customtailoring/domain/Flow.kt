@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonElement
 
 /**
  * 对话流程的阶段。选完照片、通过合规检查之后，量体、制版、试穿、保存都在和大模型的对话里完成。
+ * 量体、制版、试穿是三个独立的模块（见 [FlowModule]），每个模块只走自己这些环节；拆开之前的记录是一段对话走完全部。
  * 只有模型在数据块里声明了新阶段、并且用户明确说了「下一步」，才会进入下一阶段（见 [FlowRules]）。
  */
 @Serializable
@@ -267,6 +268,21 @@ class FlowRequest(
     val message: FlowMessage,
     /** 上一轮模型想进入下一阶段、被前端拦下的原因；没有被拦时为空。 */
     val blocked: String? = null,
+    /**
+     * 这段对话属于哪个模块：只做自己这些环节，不能越过终点（见 [FlowModule]）。
+     * 拆开之前的记录是一段对话走完全部环节，这里为空。
+     */
+    val module: FlowModule? = null,
+    /**
+     * 制版、试穿用的那条记录叫什么（体型的名字、版型的名字），开头那句话说给用户听。
+     * 来源记录已经被删掉、或者不是从别的记录开出来时为空。
+     */
+    val sourceName: String? = null,
+    /**
+     * 来源记录是不是一个版型：从制版接着去试穿时为真，开头那句话说的是「版型「某某」」。
+     * 只拿着体型进来（制版，或者试穿）时为假。
+     */
+    val sourceGarment: Boolean = false,
 ) {
     companion object {
         /** 进入对话时的第一句话：用户已经选好照片并通过检查。它不算「下一步」。 */

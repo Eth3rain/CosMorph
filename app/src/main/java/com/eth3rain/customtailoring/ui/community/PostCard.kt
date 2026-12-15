@@ -1,18 +1,34 @@
 package com.eth3rain.customtailoring.ui.community
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Favorite
@@ -20,24 +36,33 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.eth3rain.customtailoring.domain.CommunityUser
 import com.eth3rain.customtailoring.domain.Post
+import com.eth3rain.customtailoring.domain.PostTopics
 import com.eth3rain.customtailoring.ui.components.LocalImage
-import com.eth3rain.customtailoring.ui.theme.brandSurface
+import com.eth3rain.customtailoring.ui.theme.Motion
+import com.eth3rain.customtailoring.ui.theme.brandBrush
 import com.eth3rain.customtailoring.ui.theme.onBrandColor
+import com.eth3rain.customtailoring.ui.theme.pressScale
 
 /** 动态作者在卡片上的显示信息。 */
 data class PostAuthor(
@@ -54,7 +79,7 @@ fun authorOf(authorId: String, nickname: String, avatarPath: String?, users: Map
 }
 
 /** 文字里的 `#话题`（包括微博式的 `#话题#`），用来上色。井号半角、全角都算：中文输入法打出来的常是全角的「＃」。 */
-private val topicSpan = Regex("[#＃][^#＃\\s]+[#＃]?")
+private val topicSpan = PostTopics.SPAN
 
 /**
  * 给动态文字上色：话题用辅色（玫粉）并加粗。
@@ -85,75 +110,176 @@ fun PostActions(
     onLike: () -> Unit,
     onComment: () -> Unit,
 ) {
+    // 点赞的图标和数字用同一个颜色，赞上之后一起变成玫粉
+    val likeTint by animateColorAsState(
+        if (post.liked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+        Motion.change(),
+        label = "likeText",
+    )
     Row(modifier.fillMaxWidth()) {
         ActionButton(
-            icon = if (post.liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
             label = if (post.likeCount > 0) post.likeCount.toString() else "赞",
-            contentDescription = if (post.liked) "取消点赞" else "点赞",
-            emphasized = post.liked,
+            tint = likeTint,
             onClick = onLike,
-        )
+        ) { LikeGlyph(liked = post.liked, tint = likeTint) }
         Spacer(Modifier.width(8.dp))
         ActionButton(
-            icon = Icons.AutoMirrored.Outlined.Chat,
             label = if (commentCount > 0) commentCount.toString() else "评论",
-            contentDescription = "评论",
-            emphasized = false,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             onClick = onComment,
-        )
+        ) {
+            Icon(
+                Icons.AutoMirrored.Outlined.Chat,
+                contentDescription = "评论",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 
+/** 点赞、评论这样的胶囊按钮：按下时缩一点，松手弹回来。[icon] 是里面的图标，颜色用 [tint]。 */
 @Composable
 private fun ActionButton(
-    icon: ImageVector,
     label: String,
-    contentDescription: String,
-    emphasized: Boolean,
+    tint: Color,
     onClick: () -> Unit,
+    icon: @Composable () -> Unit,
 ) {
-    val tint = if (emphasized) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+    val source = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
+            .pressScale(source, Motion.PILL_PRESSED)
             .clip(MaterialTheme.shapes.extraLarge)
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = source, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(20.dp))
+        icon()
         Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, color = tint)
     }
 }
 
-/** 关注按钮：没关注时是粉紫渐变的「关注」，已关注变成描边的「已关注」，再点一下取消关注。 */
+/**
+ * 点赞的心形（只管显示）：刚赞上的那一下弹起来（参考 iOS 上点赞的动画），没赞过是描边，赞过是实心。
+ * 颜色跟外面的数字一致，所以由外面给。
+ */
+@Composable
+fun LikeGlyph(liked: Boolean, tint: Color, modifier: Modifier = Modifier) {
+    val pop = remember { Animatable(1f) }
+    // 记着上一次的状态：列表滚动时，已经赞过的再出现一遍不要弹
+    var wasLiked by remember { mutableStateOf(liked) }
+    LaunchedEffect(liked) {
+        if (liked && !wasLiked) {
+            pop.snapTo(0.4f)
+            pop.animateTo(1f, Motion.pop)
+        }
+        wasLiked = liked
+    }
+    Icon(
+        imageVector = if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+        contentDescription = if (liked) "取消点赞" else "点赞",
+        tint = tint,
+        modifier = modifier
+            .size(20.dp)
+            .graphicsLayer {
+                scaleX = pop.value
+                scaleY = pop.value
+            },
+    )
+}
+
+/** 瀑布流卡片上可以点的那个心形。[modifier] 给的是点击范围（圆形），心形在正中间。 */
+@Composable
+fun LikeIcon(liked: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val source = remember { MutableInteractionSource() }
+    val tint by animateColorAsState(
+        if (liked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+        Motion.change(),
+        label = "likeTint",
+    )
+    Box(
+        modifier
+            .pressScale(source, 0.85f)
+            .clip(CircleShape)
+            .clickable(interactionSource = source, onClick = onClick)
+            .padding(5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        LikeGlyph(liked = liked, tint = tint, modifier = Modifier.fillMaxSize())
+    }
+}
+
+/** 点赞数：变了的时候旧数字往上走、新数字从下面上来。 */
+@Composable
+internal fun LikeCount(text: String, tint: Color) {
+    AnimatedContent(
+        targetState = text,
+        transitionSpec = {
+            (slideInVertically(Motion.change()) { it } + fadeIn(Motion.change())) togetherWith
+                (slideOutVertically(Motion.change()) { -it } + fadeOut(Motion.change()))
+        },
+        label = "likeCount",
+    ) { value ->
+        Text(value, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1)
+    }
+}
+
+/**
+ * 关注按钮：没关注时是粉紫渐变的「关注」，已关注变成描边的「已关注」，再点一下取消关注。
+ * 两种样子之间是渐变过去的：渐变底退掉、描边浮出来、加号收起来。
+ * [compact] 是小一号的样子，放在详情页的顶栏里用；[height] 是按钮多高，[modifier] 里可以写 `fillMaxWidth()` 做成通栏的。
+ */
 @Composable
 fun FollowButton(
     following: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    height: Dp = 32.dp,
+    compact: Boolean = false,
 ) {
-    if (following) {
-        OutlinedButton(
-            onClick = onClick,
-            modifier = modifier.height(32.dp),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-            shape = MaterialTheme.shapes.extraLarge,
-        ) { Text("已关注", style = MaterialTheme.typography.labelLarge) }
-    } else {
-        Row(
-            modifier = modifier
-                .height(32.dp)
-                .clip(MaterialTheme.shapes.extraLarge)
-                .brandSurface()
-                .clickable(onClick = onClick)
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    val source = remember { MutableInteractionSource() }
+    val scheme = MaterialTheme.colorScheme
+    val brush = brandBrush(saturated = true)
+    val fill by animateFloatAsState(if (following) 0f else 1f, Motion.change(), label = "followFill")
+    val outline by animateFloatAsState(if (following) 1f else 0f, Motion.change(), label = "followOutline")
+    val textColour by animateColorAsState(
+        if (following) scheme.onSurfaceVariant else onBrandColor(),
+        Motion.change(),
+        label = "followText",
+    )
+    val shape = MaterialTheme.shapes.extraLarge
+    Row(
+        modifier = modifier
+            .height(height)
+            .pressScale(source, Motion.PILL_PRESSED)
+            .clip(shape)
+            .border(1.dp, scheme.outline.copy(alpha = outline), shape)
+            .drawWithContent {
+                drawRect(brush = brush, alpha = fill)
+                drawContent()
+            }
+            .clickable(interactionSource = source, onClick = onClick)
+            .padding(horizontal = if (compact) 10.dp else 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        AnimatedVisibility(
+            visible = !following,
+            enter = fadeIn(Motion.change()) + expandHorizontally(Motion.change()),
+            exit = fadeOut(Motion.change()) + shrinkHorizontally(Motion.change()),
         ) {
-            Icon(Icons.Outlined.Add, contentDescription = null, tint = onBrandColor(), modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(2.dp))
-            Text("关注", style = MaterialTheme.typography.labelLarge, color = onBrandColor())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Add, contentDescription = null, tint = textColour, modifier = Modifier.size(if (compact) 14.dp else 16.dp))
+                Spacer(Modifier.width(2.dp))
+            }
         }
+        Text(
+            text = if (following) "已关注" else "关注",
+            style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+            color = textColour,
+        )
     }
 }
 
