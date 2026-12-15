@@ -1,0 +1,18 @@
+Head: East Asian Woman Head, Mint https://mint.gg/free-3d-models/east-asian-woman-head (adapted for fitting).
+A outfit design reference: Beige Business Suit with Short Skirt by Style3D CG
+https://sketchfab.com/3d-models/beige-business-suit-with-short-skirt-83652198bbf2496d8d39ff4be41ad980
+https://creativecommons.org/licenses/by/4.0/
+New parametric geometry and proportions, no original Sketchfab mesh or textures.
+The character assets in this folder (base mesh, morph targets, skeleton, skins,
+eyes, eyebrows, eyelashes, hair, clothes and proxy meshes) are derived from
+MakeHuman (http://www.makehumancommunity.org) and were explicitly released
+under CC0 1.0 Universal (public domain dedication) in September 2020 by:
+
+  Data Collection AB, https://www.datacollection.se
+  Joel Palmius
+  Jonas Hauquier
+
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+
+Characters exported by Ara 3D Gen may be used in commercial and non-commercial
+projects without attribution.

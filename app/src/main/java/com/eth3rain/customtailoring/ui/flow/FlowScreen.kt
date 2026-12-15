@@ -1,5 +1,6 @@
 package com.eth3rain.customtailoring.ui.flow
 
+import com.eth3rain.customtailoring.domain.TryOnEdit
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -161,6 +162,7 @@ fun FlowScreen(
                     state = state,
                     modifier = Modifier.weight(1f),
                     onSuggestion = vm::send,
+                    onEdit = vm::manualEdit,
                     onRetry = vm::retry,
                     onSaveProfile = vm::saveProfile,
                     onPickImage = onPickImage,
@@ -258,6 +260,7 @@ private fun rememberExporter(format: ExportFormat, onCreated: (Uri, String) -> U
 private fun Conversation(
     state: FlowUiState,
     modifier: Modifier = Modifier,
+    onEdit: (TryOnEdit) -> Unit,
     onSuggestion: (String) -> Unit,
     onRetry: () -> Unit,
     onSaveProfile: () -> Unit,
@@ -300,6 +303,7 @@ private fun Conversation(
         userProfile = state.userProfile,
         profileEditable = state.stage == FlowStage.INFO,
         onSuggestion = onSuggestion,
+        onEdit = onEdit.takeIf { state.stage == FlowStage.TRYON && !state.busy },
         onRetry = onRetry,
         onSaveProfile = onSaveProfile,
         patternEditable = state.stage == FlowStage.PATTERN,

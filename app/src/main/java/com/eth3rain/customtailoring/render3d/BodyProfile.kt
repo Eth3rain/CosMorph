@@ -16,7 +16,7 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** 三维空间里的点。单位是米，y 轴向上，z 轴朝向观众，原点在两脚之间的地面上。 */
+/** 三维空间里的点；旧版环形外壳以米为单位，SOMA 拟合以厘米为单位。 */
 data class Vec3(val x: Float, val y: Float, val z: Float)
 
 /** 管状截面的一个环：中心点和半径。 */

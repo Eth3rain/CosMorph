@@ -12,6 +12,7 @@ val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.isFile) keystorePropertiesFile.inputStream().use { load(it) }
 }
+val somaLocal = providers.gradleProperty("somaLocal").isPresent
 
 android {
     namespace = "com.eth3rain.customtailoring"
@@ -26,7 +27,7 @@ android {
         applicationId = "com.eth3rain.customtailoring"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
+        versionCode = if (somaLocal) 5 else 2
         versionName = "0.1.1"
     }
 
@@ -45,6 +46,12 @@ android {
         debug {
             // 本机有发布密钥时调试包也用它签名：可以直接覆盖安装手机上的正式包，不用卸载、不丢数据
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            if (somaLocal) {
+                applicationIdSuffix = ".somatryon"
+                versionNameSuffix = "-fitting09"
+                resValue("string", "app_name", "知形制衣 · 试穿联调")
+                signingConfig = signingConfigs.getByName("debug")
+            }
             // 调试包只装到 arm64 真机，排除其他架构的原生库以缩小体积
             ndk {
                 abiFilters += listOf("arm64-v8a")
@@ -78,6 +85,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        if (somaLocal) resValues = true
     }
 
     packaging {

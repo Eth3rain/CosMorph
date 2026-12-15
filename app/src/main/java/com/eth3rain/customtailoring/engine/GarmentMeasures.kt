@@ -27,12 +27,15 @@ class GarmentMeasures(pattern: FlowPattern, val body: BodyMeasurements, val sex:
     val thighCm: Double = body.resolved(MeasureId.THIGH, sex)
 
     private val table: Map<String, Double> = run {
-        val computed = PatternMath.sizeSpec(body, sex, spec).associate { it.name to it.valueCm }.toMutableMap()
+        val computed = PatternMath.sizeSpec(body, sex, spec, design.easeCm).associate { it.name to it.valueCm }.toMutableMap()
         // 连衣裙按无袖出规格；模型说它有袖时，袖长和袖口借上衣的
         val sleevedDress = category == GarmentCategory.DRESS && sleeveType != SleeveType.SLEEVELESS
         if (sleevedDress) {
-            PatternMath.sizeSpec(body, sex, spec.copy(category = GarmentCategory.BLOUSE))
+            PatternMath.sizeSpec(body, sex, spec.copy(category = GarmentCategory.BLOUSE), design.easeCm)
                 .forEach { computed.putIfAbsent(it.name, it.valueCm) }
+        }
+        if (category == GarmentCategory.SHIRT && sex == Sex.FEMALE) {
+            computed["中腰"] = body.resolved(MeasureId.WAIST, sex) + (design.easeCm ?: fit.easeCm) + 3.0
         }
         // 模型给的行覆盖推算值
         pattern.sizeSpec.forEach { computed[it.name] = it.valueCm }
@@ -42,10 +45,19 @@ class GarmentMeasures(pattern: FlowPattern, val body: BodyMeasurements, val sex:
     /** 规格表里的一行。这个品类没有的行（例如裤装没有「袖长」）要先用 [has] 问过。 */
     fun cm(name: String): Double = table.getValue(name)
 
+    /** 制版与试穿共同使用的尺寸，采用明确调整后的值。 */
+    fun finishedCm(name: String): Double = designValue(name) ?: cm(name)
+
     fun has(name: String): Boolean = table.containsKey(name)
 
     /** 整张规格表：推算的行加上模型给的行，按原来的先后；对话里调过的设计参数写回同名的行，和展开图上画的是同一组数。导出时用。 */
-    fun rows(): List<SizeSpecItem> = table.map { (name, valueCm) -> SizeSpecItem(name, designValue(name) ?: valueCm) }
+    fun rows(): List<SizeSpecItem> = table.keys.mapNotNull { name ->
+        when (name) {
+            "袖长" -> effectiveSleeveLengthCm.takeIf { sleeveType != SleeveType.SLEEVELESS }
+            "袖口" -> effectiveCuffCm.takeIf { sleeveType != SleeveType.SLEEVELESS }
+            else -> finishedCm(name)
+        }?.let { SizeSpecItem(name, it) }
+    }
 
     private fun designValue(name: String): Double? = when (name) {
         category.lengthLabel -> design.lengthCm
@@ -72,7 +84,26 @@ class GarmentMeasures(pattern: FlowPattern, val body: BodyMeasurements, val sex:
 
     /** 袖长，从肩端点量到袖口。对话里调过就用调过的值。 */
     val sleeveLengthCm: Double
-        get() = design.sleeveLengthCm ?: cm("袖长")
+        get() = finishedCm("袖长")
+
+    /** 老记录按长袖的长度存规格。显式给了短袖长度时直接使用实际值。 */
+    val effectiveSleeveLengthCm: Double
+        get() = when (sleeveType) {
+            SleeveType.SLEEVELESS -> 0.0
+            SleeveType.LONG -> sleeveLengthCm
+            SleeveType.SHORT -> design.sleeveLengthCm ?: (sleeveLengthCm.takeIf { it <= body.resolved(MeasureId.ARM_LENGTH, sex) * .57 }
+                ?: (sleeveLengthCm * .42))
+        }
+
+    /** 短袖的默认袖口用上臂尺寸，成衣表明确给的袖口可以覆盖它。 */
+    val effectiveCuffCm: Double
+        get() {
+            val cuff = cm("袖口")
+            if (sleeveType != SleeveType.SHORT) return cuff
+            val default = PatternMath.sizeSpec(body, sex, spec).firstOrNull { it.name == "袖口" }?.valueCm
+            return if (default != null && cuff != default) cuff
+            else (upperArmCm + 6.0 + easeCm * 0.5) * .86
+        }
 
     /** 松量：对话里调过就用调过的值，否则是版型自带的。 */
     val easeCm: Double

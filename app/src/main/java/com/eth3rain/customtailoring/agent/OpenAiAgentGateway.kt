@@ -136,7 +136,9 @@ class OpenAiAgentGateway(
             [{"type":"NAVIGATE","target":"measure","label":"开始量体"}]
             ```
             type 只能取：NAVIGATE（target 为 home / community / search / me / records / settings / measure 之一）、
-            CONTINUE_RECORD（target 为记录 id，留空表示最近一条）。
+            CONTINUE_RECORD（target 为记录 id，留空表示最近一条）、TRY_ON（本地女装试穿，target 为换装指令）。
+            试穿时返回如 {"type":"TRY_ON","target":"换成藏蓝色西装","label":"查看西装"} 的数组项。米色西装短裙套装用 target="A款"。连身款支持西装礼服和礼服。下装支持直筒裤、阔腿裤、短裤、半身裙、百褶裙、长裙。单条指令只改一件，如“换成黑色阔腿裤”“裤长缩短2厘米”“裙长改为60厘米”“下装换成亚麻”。
+            支持衬衫、T恤、西装、礼服，可指定黑色、白色、藏蓝色、红色、紫色、粉色、蓝色，可用“袖子缩短2厘米”或“袖长改为55厘米”。仅在用户点击后生效。
             label 是按钮上的文字，不超过 8 个字。最多给出 2 个操作。不需要操作时不要输出操作块。
         """.trimIndent()
     }

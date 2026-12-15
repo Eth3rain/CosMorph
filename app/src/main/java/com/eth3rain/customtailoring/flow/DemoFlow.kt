@@ -10,6 +10,7 @@ import com.eth3rain.customtailoring.domain.FlowRules
 import com.eth3rain.customtailoring.domain.FlowStage
 import com.eth3rain.customtailoring.domain.Fit
 import com.eth3rain.customtailoring.domain.FlowState
+import com.eth3rain.customtailoring.domain.Fabric
 import com.eth3rain.customtailoring.domain.GarmentCategory
 import com.eth3rain.customtailoring.domain.GarmentDesign
 import com.eth3rain.customtailoring.domain.MeasureId
@@ -17,6 +18,8 @@ import com.eth3rain.customtailoring.domain.PatternSpec
 import com.eth3rain.customtailoring.domain.SizeSpecItem
 import com.eth3rain.customtailoring.domain.SleeveType
 import com.eth3rain.customtailoring.domain.Sex
+import com.eth3rain.customtailoring.domain.TryOnEdit
+import com.eth3rain.customtailoring.engine.GarmentMeasures
 import com.eth3rain.customtailoring.engine.PatternMath
 import com.eth3rain.customtailoring.util.Formats
 import kotlin.math.round
@@ -207,9 +210,42 @@ object DemoFlow {
             )
         }
         val current = state.pattern ?: return Reply("还没有制版数据。", null, listOf(ADVANCE))
+        val body = state.measurements
+        if (body != null && "净体" in text) {
+            val names = listOf(MeasureId.HEIGHT, MeasureId.CHEST, MeasureId.WAIST, MeasureId.HIP, MeasureId.SHOULDER)
+                .associate { it.label to it.name }
+            val patch = ValueEdit.parseAll(text, names).associate {
+                val id = MeasureId.valueOf(it.key)
+                id to round1(it.applyTo(body.resolved(id, sexOf(state.profile))))
+            }
+            val edit = FlowBlock(edit = TryOnEdit(measurementsCm = patch))
+            if (FlowRules.apply(state, edit).measurements != body) {
+                return Reply("已按这次的净体尺寸更新人台。你可以旋转查看试穿效果。", edit, listOf(current.exampleEdit(), ADVANCE))
+            }
+        }
         val edited = when {
             "颜色" in text -> current.copy(spec = current.spec.copy(colorArgb = nextColor(current.spec.colorArgb)))
             else -> restyle(current, state.measurements ?: demoMeasurements(state.profile), sexOf(state.profile), text)
+        }
+        if (body != null) {
+            val m = GarmentMeasures(current, body, sexOf(state.profile))
+            val rows = if (m.category.lowerBody) emptyList() else ValueEdit.parseAll(text, TRY_ON_SIZES).map {
+                val original = if (m.has(it.key)) m.cm(it.key) else m.measure(MeasureId.WAIST) + m.easeCm
+                SizeSpecItem(it.key, round1(it.applyTo(original)))
+            }
+            val fabric = Fabric.entries.firstOrNull { it.label in text && ("面料" in text || "换" in text) }
+            val ease = ValueEdit.parse(text, mapOf("松量" to "ease"))?.let { round1(it.applyTo(m.easeCm)) }
+            if (rows.isNotEmpty() || fabric != null || ease != null) {
+                val edit = TryOnEdit(
+                    sizeSpec = rows,
+                    fabric = fabric,
+                    design = ease?.let { GarmentDesign(easeCm = it) },
+                )
+                val block = FlowBlock(pattern = edited, edit = edit)
+                if (FlowRules.apply(state, block).pattern != current) {
+                    return Reply("已更新成衣参数，规格表、展开图和试穿使用这组尺寸。", block, listOf(ADVANCE))
+                }
+            }
         }
         return if (edited == null || edited == current) {
             Reply(
@@ -281,6 +317,7 @@ object DemoFlow {
     }
 
     private val COLORS = listOf(0xFF2F5D8A, 0xFF8A5A44, 0xFF4F7A5B, 0xFF6B5B8A, 0xFFB08A3E, 0xFF37474F)
+    private val TRY_ON_SIZES = mapOf("成衣胸围" to "胸围", "肩宽" to "肩宽", "中腰" to "中腰", "成衣腰围" to "中腰", "袖口" to "袖口")
 
     private fun nextColor(current: Long): Long = COLORS[(COLORS.indexOf(current) + 1).mod(COLORS.size)]
 

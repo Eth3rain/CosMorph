@@ -217,6 +217,18 @@ data class FlowBlock(
     val pattern: FlowPattern? = null,
     val suggestions: List<String> = emptyList(),
     val exports: List<String>? = null,
+    val edit: TryOnEdit? = null,
+)
+
+/** 已有结果的局部修改。所有数值是修改后的绝对值，尺寸单位为厘米。 */
+@Serializable
+data class TryOnEdit(
+    val measurementsCm: Map<MeasureId, Double> = emptyMap(),
+    val design: GarmentDesign? = null,
+    val fit: Fit? = null,
+    val colorArgb: Long? = null,
+    val sizeSpec: List<SizeSpecItem> = emptyList(),
+    val fabric: Fabric? = null,
 )
 
 /** 一次对话请求。 */

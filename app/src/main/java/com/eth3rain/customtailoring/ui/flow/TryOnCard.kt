@@ -1,5 +1,6 @@
 package com.eth3rain.customtailoring.ui.flow
 
+import com.eth3rain.customtailoring.domain.GarmentCategory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,26 +40,20 @@ import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.Sex
 import com.eth3rain.customtailoring.engine.GarmentMeasures
-import com.eth3rain.customtailoring.render3d.BodyProfile
-import com.eth3rain.customtailoring.render3d.BodyProfiles
-import com.eth3rain.customtailoring.render3d.GarmentShape
-import com.eth3rain.customtailoring.render3d.GarmentShapes
+import com.eth3rain.customtailoring.render3d.SomaSize
+import com.eth3rain.customtailoring.render3d.SomaStyle
 import com.eth3rain.customtailoring.render3d.TryOnScene
 import com.eth3rain.customtailoring.render3d.ViewPreset
 
 /** 试穿卡里的模型：人体和穿在外面的衣服。 */
-private data class TryOnFigure(val body: BodyProfile, val garment: GarmentShape?)
+private data class TryOnFigure(val body: SomaSize, val style: SomaStyle)
 
-/** 按制版数据摆出试穿的模型。制版数据不合常理时画不出衣服，就只放人体。 */
-private fun tryOnFigure(pattern: FlowPattern, body: BodyMeasurements, sex: Sex): TryOnFigure {
-    val profile = BodyProfiles.from(body, sex)
-    val garment = runCatching { GarmentShapes.from(profile, GarmentMeasures(pattern, body, sex)) }.getOrNull()
-    return TryOnFigure(profile, garment)
-}
+private fun tryOnFigure(pattern: FlowPattern, body: BodyMeasurements, sex: Sex): TryOnFigure =
+    TryOnFigure(SomaSize.from(body, sex), SomaStyle.from(GarmentMeasures(pattern, body, sex)))
 
 /**
  * 三维试穿卡：用户穿着这件衣服的三维模型，可以转动、缩放。
- * 衣服按制版数据画（[GarmentShapes]），在对话里改了袖长、衣长、袖型、领型、版型或颜色，它跟着更新。
+ * 人台和衣服从本轮状态读取量体值及制版参数。
  */
 @Composable
 internal fun TryOnCard(pattern: FlowPattern, body: BodyMeasurements, context: CardContext) {
@@ -77,7 +72,7 @@ internal fun TryOnCard(pattern: FlowPattern, body: BodyMeasurements, context: Ca
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
             // 卡片里不切换视角，所以不重新对相机（viewNonce 一直是 0）
-            TryOnView(pattern, figure, ViewPreset.FRONT, viewNonce = 0, viewDistance = CARD_VIEW_DISTANCE, modifier = Modifier.fillMaxSize())
+            TryOnView(figure, ViewPreset.FRONT, viewNonce = 0, viewDistance = CARD_VIEW_DISTANCE, modifier = Modifier.fillMaxSize())
             RotateHint(Modifier.align(Alignment.BottomStart).padding(8.dp))
             IconButton(
                 onClick = { zoomed = true },
@@ -90,6 +85,9 @@ internal fun TryOnCard(pattern: FlowPattern, body: BodyMeasurements, context: Ca
         }
         Spacer(Modifier.height(12.dp))
         Column(Modifier.padding(horizontal = 8.dp)) {
+            if (figure.style.category in listOf(GarmentCategory.SHIRT, GarmentCategory.BLOUSE)) {
+                context.onEdit?.let { ManualFit(figure.body, figure.style, it) }
+            }
             GarmentHeadline(pattern)
             DesignAdjustments(pattern)
             Spacer(Modifier.height(8.dp))
@@ -108,7 +106,6 @@ internal fun TryOnCard(pattern: FlowPattern, body: BodyMeasurements, context: Ca
 
 @Composable
 private fun TryOnView(
-    pattern: FlowPattern,
     figure: TryOnFigure,
     preset: ViewPreset,
     viewNonce: Int,
@@ -116,9 +113,8 @@ private fun TryOnView(
     modifier: Modifier = Modifier,
 ) {
     TryOnScene(
-        body = figure.body,
-        garment = figure.garment,
-        colorArgb = pattern.spec.colorArgb,
+        size = figure.body,
+        style = figure.style,
         preset = preset,
         viewNonce = viewNonce,
         viewDistance = viewDistance,
@@ -153,7 +149,7 @@ private fun TryOnDialog(pattern: FlowPattern, figure: TryOnFigure, onDismiss: ()
                         .weight(1.3f)
                         .fillMaxWidth(),
                 ) {
-                    TryOnView(pattern, figure, preset, viewNonce, FULL_VIEW_DISTANCE, Modifier.fillMaxSize())
+                    TryOnView(figure, preset, viewNonce, FULL_VIEW_DISTANCE, Modifier.fillMaxSize())
                     RotateHint(Modifier.align(Alignment.BottomStart).padding(12.dp))
                 }
                 Row(

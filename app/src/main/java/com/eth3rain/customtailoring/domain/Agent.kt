@@ -10,6 +10,7 @@ enum class ActionType {
 
     /** 基于某条记录开始下一步。target 为记录 id，可为空表示最近一条。 */
     CONTINUE_RECORD,
+    TRY_ON,
 }
 
 /** Agent 回复中附带的一个操作建议，界面渲染成可点击的操作卡片。 */

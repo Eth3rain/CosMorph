@@ -64,9 +64,9 @@ object PatternMath {
     }
 
     /** 成品规格表，单位 cm，数值保留到 0.5。 */
-    fun sizeSpec(measurements: BodyMeasurements, sex: Sex, spec: PatternSpec): List<SizeSpecItem> {
+    fun sizeSpec(measurements: BodyMeasurements, sex: Sex, spec: PatternSpec, easeCm: Double? = null): List<SizeSpecItem> {
         val m: (MeasureId) -> Double = { measurements.resolved(it, sex) }
-        val ease = spec.fit.easeCm + extraEase(spec.category)
+        val ease = (easeCm?.takeIf { it in 0.0..40.0 } ?: spec.fit.easeCm) + extraEase(spec.category)
         return if (spec.category.lowerBody) lowerBody(m, ease, spec) else upperBody(m, ease, spec)
     }
 

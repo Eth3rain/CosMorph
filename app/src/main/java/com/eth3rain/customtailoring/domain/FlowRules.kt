@@ -1,5 +1,7 @@
 package com.eth3rain.customtailoring.domain
 
+import com.eth3rain.customtailoring.engine.PatternMath
+
 /** 对话流程的把关规则。都是纯函数：必填项由前端把关，不依赖模型自觉。 */
 object FlowRules {
 
@@ -38,7 +40,70 @@ object FlowRules {
         block.measurements?.takeIf { !it.isEmpty }?.let { next = next.copy(measurements = it) }
         block.pattern?.let { next = next.copy(pattern = mergePattern(state.pattern, it)) }
         block.exports?.let { next = next.copy(exports = it) }
-        return next
+        return block.edit?.let { applyEdit(next, it) } ?: next
+    }
+
+    private fun applyEdit(state: FlowState, edit: TryOnEdit): FlowState {
+        if (state.stage !in FlowStage.MEASURE..FlowStage.TRYON) return state
+        val measurements = state.measurements?.let { old ->
+            val edited = edit.measurementsCm.filter { (id, value) ->
+                val bounds = when (id) {
+                    MeasureId.HEIGHT -> 130.0..210.0
+                    MeasureId.CHEST, MeasureId.WAIST, MeasureId.HIP -> 45.0..150.0
+                    MeasureId.SHOULDER -> 25.0..65.0
+                    else -> null
+                }
+                bounds != null && value in bounds && old[id] != value
+            }
+            old.copy(values = old.values + edited, confidence = old.confidence - edited.keys)
+        }
+        val pattern = state.pattern?.takeIf { state.stage >= FlowStage.PATTERN }?.let { old ->
+            val patch = edit.design
+            val design = old.design.copy(
+                lengthCm = patch?.lengthCm?.takeIf { it in 20.0..170.0 } ?: old.design.lengthCm,
+                sleeveLengthCm = patch?.sleeveLengthCm?.takeIf { it in 4.0..85.0 } ?: old.design.sleeveLengthCm,
+                collarCm = patch?.collarCm?.takeIf { it in 22.0..90.0 } ?: old.design.collarCm,
+                hemCm = patch?.hemCm?.takeIf { it in 30.0..260.0 } ?: old.design.hemCm,
+                easeCm = patch?.easeCm?.takeIf { it in 0.0..40.0 } ?: old.design.easeCm,
+                sleeveType = patch?.sleeveType ?: old.design.sleeveType,
+                collarType = patch?.collarType ?: old.design.collarType,
+            )
+            val spec = old.spec.copy(
+                fit = edit.fit ?: old.spec.fit,
+                colorArgb = edit.colorArgb?.takeIf { it in 0xFF000000L..0xFFFFFFFFL } ?: old.spec.colorArgb,
+                fabric = edit.fabric ?: old.spec.fabric,
+            )
+            val rows = old.sizeSpec.associate { it.name to it.valueCm }.toMutableMap()
+            val previousBody = state.measurements
+            if (previousBody != null && measurements != null &&
+                (previousBody != measurements || old.spec.fit != spec.fit || old.design.easeCm != design.easeCm)) {
+                val sex = state.profile.sex
+                val defaults = PatternMath.sizeSpec(previousBody, sex, old.spec, old.design.easeCm).associate { it.name to it.valueCm }
+                for (item in PatternMath.sizeSpec(measurements, sex, spec, design.easeCm)) {
+                    val stored = rows[item.name]
+                    if (stored != null && stored == defaults[item.name]) rows[item.name] = item.valueCm
+                }
+            }
+            if (!spec.category.lowerBody) {
+                for (item in edit.sizeSpec) {
+                    val bounds = when (item.name) {
+                        "胸围", "中腰" -> 48.0..220.0
+                        "肩宽" -> 24.0..72.0
+                        "袖口" -> 12.0..78.0
+                        else -> continue
+                    }
+                    if (item.valueCm in bounds) rows[item.name] = item.valueCm
+                }
+            }
+            if (design.lengthCm != old.design.lengthCm && design.lengthCm != null) rows[spec.category.lengthLabel] = design.lengthCm
+            if (!spec.category.lowerBody) {
+                if (design.sleeveLengthCm != old.design.sleeveLengthCm && design.sleeveLengthCm != null) rows["袖长"] = design.sleeveLengthCm
+                if (design.collarCm != old.design.collarCm && design.collarCm != null) rows["领围"] = design.collarCm
+            }
+            if (design.hemCm != old.design.hemCm && design.hemCm != null) rows["下摆"] = design.hemCm
+            old.copy(spec = spec, design = design, sizeSpec = rows.map { SizeSpecItem(it.key, it.value) })
+        } ?: state.pattern
+        return state.copy(measurements = measurements, pattern = pattern)
     }
 
     /**

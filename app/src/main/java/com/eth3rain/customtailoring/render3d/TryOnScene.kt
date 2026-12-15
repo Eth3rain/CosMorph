@@ -1,14 +1,19 @@
 package com.eth3rain.customtailoring.render3d
 
 import android.graphics.Color as AndroidColor
+import android.util.Log
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -20,18 +25,16 @@ import io.github.sceneview.ModelLoadState
 import io.github.sceneview.SceneView
 import io.github.sceneview.SceneScope
 import io.github.sceneview.SurfaceType
-import io.github.sceneview.geometries.Tube
 import io.github.sceneview.loaders.MaterialLoader
 import io.github.sceneview.loaders.ModelLoader
 import io.github.sceneview.math.Position
-import io.github.sceneview.math.Scale
-import io.github.sceneview.node.ModelNode
 import io.github.sceneview.rememberCameraManipulator
 import io.github.sceneview.rememberCameraNode
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberMaterialLoader
 import io.github.sceneview.rememberModelLoader
 import io.github.sceneview.rememberModelLoadState
+import java.nio.ByteBuffer
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -60,12 +63,10 @@ data class MarkLabel(
  * [viewDistance] 是相机到身体的距离，用身高的倍数表示：越小人体在画面里越大。
  */
 @Composable
-fun TryOnScene(
-    body: BodyProfile,
-    garment: GarmentShape? = null,
+internal fun TryOnScene(
+    size: SomaSize,
+    style: SomaStyle? = null,
     garmentModelPath: String? = null,
-    colorArgb: Long = DEFAULT_CLOTH_COLOR,
-    roughness: Float = 0.8f,
     showMarks: Boolean = false,
     labels: List<MarkLabel> = emptyList(),
     preset: ViewPreset = ViewPreset.FRONT,
@@ -79,18 +80,25 @@ fun TryOnScene(
     val modelLoader = rememberModelLoader(engine)
     val materialLoader = rememberMaterialLoader(engine)
 
-    val skin = rememberMaterial(materialLoader, Color(0xFFE6D2C3), roughness = 0.72f)
-    // 只有服装外壳用得上布料材质
-    val cloth = if (garment != null) rememberMaterial(materialLoader, Color(colorArgb), roughness = roughness) else null
+    val render by rememberSomaScene(size, style.takeIf { garmentModelPath == null })
+    val instance = remember(modelLoader, render.glb) {
+        render.glb?.let { bytes ->
+            runCatching { modelLoader.createModelInstance(ByteBuffer.wrap(bytes)) }
+                .onFailure { Log.e("SomaScene", "Unable to load the try-on GLB", it) }
+                .getOrNull()
+        }
+    }
     val mark = rememberMaterial(materialLoader, MaterialTheme.colorScheme.secondary, unlit = true)
     val pedestal = rememberMaterial(materialLoader, MaterialTheme.colorScheme.surfaceContainerHigh, roughness = 0.9f)
 
-    val target = Position(x = 0f, y = body.midY, z = 0f)
-    val distance = body.heightM * viewDistance
+    val heightM = size.height * .01f
+    val midY = heightM * .52f
+    val target = Position(x = 0f, y = midY, z = 0f)
+    val distance = heightM * viewDistance
     val eye = when (preset) {
-        ViewPreset.FRONT -> Position(x = 0f, y = body.midY, z = distance)
-        ViewPreset.SIDE -> Position(x = distance, y = body.midY, z = 0f)
-        ViewPreset.BACK -> Position(x = 0f, y = body.midY, z = -distance)
+        ViewPreset.FRONT -> Position(x = 0f, y = midY, z = distance)
+        ViewPreset.SIDE -> Position(x = distance, y = midY, z = 0f)
+        ViewPreset.BACK -> Position(x = 0f, y = midY, z = -distance)
     }
     val manipulator = rememberCameraManipulator(
         orbitHomePosition = eye,
@@ -104,37 +112,57 @@ fun TryOnScene(
 
     // disallowParentIntercept：按下时通知外层「这次手势归三维视图」。视图放在能滚动的列表（对话）里时，
     // 不然列表会抢在模型转起来之前开始滚动；开了之后手指在视图上拖动只转模型，列表不动
-    SceneView(
-        modifier = modifier,
-        disallowParentIntercept = true,
-        surfaceType = SurfaceType.TextureSurface,
-        engine = engine,
-        modelLoader = modelLoader,
-        materialLoader = materialLoader,
-        isOpaque = false,
-        autoCenterContent = false,
-        autoFitContent = false,
-        contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
-        cameraNode = cameraNode,
-        cameraManipulator = manipulator,
-        onFrame = {
-            val position = cameraNode.position
-            val angle = atan2(position.x, position.z)
-            if (abs(angle - azimuth.floatValue) > AZIMUTH_STEP) azimuth.floatValue = angle
-        },
-    ) {
-        BodyNodes(body, skin)
-        CylinderNode(
-            radius = body.heightM * 0.27f,
-            height = 0.012f,
-            materialInstance = pedestal,
-            position = Position(x = 0f, y = -0.006f, z = 0f),
-        )
-        when {
-            garmentModelPath != null -> GarmentModel(garmentModelPath, modelLoader)
-            garment != null -> GarmentNodes(garment, checkNotNull(cloth))
+    Box(modifier) {
+        SceneView(
+            modifier = Modifier.matchParentSize(),
+            disallowParentIntercept = true,
+            surfaceType = SurfaceType.TextureSurface,
+            engine = engine,
+            modelLoader = modelLoader,
+            materialLoader = materialLoader,
+            isOpaque = false,
+            autoCenterContent = false,
+            autoFitContent = false,
+            contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
+            cameraNode = cameraNode,
+            cameraManipulator = manipulator,
+            onFrame = {
+                if (showMarks) {
+                    val position = cameraNode.position
+                    val angle = atan2(position.x, position.z)
+                    if (abs(angle - azimuth.floatValue) > AZIMUTH_STEP) azimuth.floatValue = angle
+                }
+            },
+        ) {
+            if (instance != null) {
+                DisposableEffect(modelLoader, instance) {
+                    onDispose { modelLoader.destroyModel(instance.asset) }
+                }
+                ModelNode(modelInstance = instance)
+                if (size.sex == com.eth3rain.customtailoring.domain.Sex.FEMALE && style != null && garmentModelPath == null) {
+                    when(val head = rememberModelLoadState(modelLoader, "studio_head.glb")) {
+                        is ModelLoadState.Ready -> {
+                            val ratio = size.height / 167f
+                            ModelNode(modelInstance = head.instance, scale = io.github.sceneview.math.Scale(ratio,ratio,ratio))
+                        }
+                        else -> Unit
+                    }
+                }
+                CylinderNode(
+                    radius = heightM * 0.27f,
+                    height = 0.012f,
+                    materialInstance = pedestal,
+                    position = Position(x = 0f, y = -0.006f, z = 0f),
+                )
+                if (garmentModelPath != null) GarmentModel(garmentModelPath, modelLoader)
+                if (showMarks) MarkNodes(labels, mark, azimuth.floatValue) { cameraNode.position }
+            }
         }
-        if (showMarks) MarkNodes(labels, mark, azimuth.floatValue) { cameraNode.position }
+        if (render.loading && instance == null) {
+            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center).size(28.dp))
+        } else if (render.error || instance == null) {
+            Text("三维试穿加载失败", modifier = Modifier.align(Alignment.Center))
+        }
     }
 }
 
@@ -143,8 +171,8 @@ fun TryOnScene(
  * 和 [TryOnScene] 是同一个画布，转动、缩放、数据变化后就地重建的做法都一样。
  */
 @Composable
-fun BodyScene(
-    body: BodyProfile,
+internal fun BodyScene(
+    size: SomaSize,
     labels: List<MarkLabel>,
     preset: ViewPreset,
     viewNonce: Int,
@@ -152,7 +180,7 @@ fun BodyScene(
     modifier: Modifier = Modifier,
 ) {
     TryOnScene(
-        body = body,
+        size = size,
         showMarks = true,
         labels = labels,
         preset = preset,
@@ -161,9 +189,6 @@ fun BodyScene(
         modifier = modifier,
     )
 }
-
-/** 布料材质的默认颜色，和制版里服装的默认颜色一致。 */
-private const val DEFAULT_CLOTH_COLOR = 0xFF2F5D8A
 
 /** 相机方位角变化超过这个数（弧度，约 1.7°）才重新摆放标注，免得转动时每帧都重组。 */
 private const val AZIMUTH_STEP = 0.03f
@@ -184,80 +209,6 @@ private fun rememberMaterial(
         onDispose { loader.destroyMaterialInstance(instance) }
     }
     return instance
-}
-
-private fun Loft.positions(): List<Position> = rings.map { Position(x = it.center.x, y = it.center.y, z = it.center.z) }
-
-@Composable
-private fun SceneScope.BodyNodes(body: BodyProfile, skin: MaterialInstance) {
-    TubeNode(
-        points = body.torso.positions(),
-        radii = body.torso.radii(),
-        radialSegments = 36,
-        capStyle = Tube.CapStyle.None,
-        materialInstance = skin,
-        scale = Scale(1f, 1f, body.torsoDepth),
-    )
-    SphereNode(
-        radius = body.headRadius,
-        materialInstance = skin,
-        position = Position(x = body.headCenter.x, y = body.headCenter.y, z = body.headCenter.z),
-        scale = Scale(0.92f, 1.12f, 1f),
-    )
-    CylinderNode(
-        radius = body.neckRadius,
-        height = body.neckHeight,
-        materialInstance = skin,
-        position = Position(x = body.neckCenter.x, y = body.neckCenter.y, z = body.neckCenter.z),
-    )
-    for (arm in listOf(body.leftArm, body.rightArm)) {
-        TubeNode(
-            points = arm.positions(),
-            radii = arm.radii(),
-            radialSegments = 20,
-            capStyle = Tube.CapStyle.Round,
-            materialInstance = skin,
-        )
-    }
-    for (leg in listOf(body.leftLeg, body.rightLeg)) {
-        TubeNode(
-            points = leg.positions(),
-            radii = leg.radii(),
-            radialSegments = 22,
-            capStyle = Tube.CapStyle.Round,
-            materialInstance = skin,
-        )
-    }
-    for (hand in listOf(body.leftHand, body.rightHand)) {
-        SphereNode(
-            radius = hand.radius,
-            materialInstance = skin,
-            position = Position(x = hand.center.x, y = hand.center.y, z = hand.center.z),
-            scale = Scale(1f, 1.4f, 0.75f),
-        )
-    }
-    for (foot in listOf(body.leftFoot, body.rightFoot)) {
-        SphereNode(
-            radius = foot.radius,
-            materialInstance = skin,
-            position = Position(x = foot.center.x, y = foot.center.y, z = foot.center.z),
-            scale = Scale(1f, 0.5f, 2.2f),
-        )
-    }
-}
-
-@Composable
-private fun SceneScope.GarmentNodes(garment: GarmentShape, cloth: MaterialInstance) {
-    garment.pieces.forEach { piece ->
-        TubeNode(
-            points = piece.loft.positions(),
-            radii = piece.loft.radii(),
-            radialSegments = 36,
-            capStyle = if (piece.capEnds) Tube.CapStyle.Round else Tube.CapStyle.None,
-            materialInstance = cloth,
-            scale = Scale(1f, 1f, piece.depth),
-        )
-    }
 }
 
 /** 后端返回的服装模型，按米制、y 轴向上、原点在脚底来摆放。 */
@@ -324,27 +275,18 @@ private fun SceneScope.MarkNodes(labels: List<MarkLabel>, mark: MaterialInstance
  * 给有实测值的部位生成标注；没有实测值的部位不标。
  * 横线离身体中轴朝向相机一段距离，在衣服外面，这样穿着衣服也能看到整条线。
  */
-fun measurementMarks(body: BodyProfile, measurements: BodyMeasurements?): List<MarkLabel> {
-    if (measurements == null) return emptyList()
-    val land = body.landmarks
-
-    /** 衣服比身体宽出的量，再加上一点余量。 */
-    fun frontOf(halfWidth: Float) = halfWidth * 0.8f + 0.05f
-
-    val marks = mutableListOf<MarkLabel>()
-    measurements[MeasureId.CHEST]?.let {
-        marks += MarkLabel(land.chestY, land.chestHalf, frontOf(land.chestHalf), "胸围 ${trim(it)}")
+internal fun measurementMarks(size: SomaSize, measurements: BodyMeasurements): List<MarkLabel> {
+    val height = size.height / 100f
+    val sections = listOf(
+        Triple(MeasureId.CHEST, .735f, size.chest),
+        Triple(MeasureId.WAIST, .602f, size.waist),
+        Triple(MeasureId.HIP, .525f, size.hip),
+    )
+    return sections.mapNotNull { (id, level, girth) ->
+        val measured = measurements[id] ?: return@mapNotNull null
+        val halfWidth = girth / 550f
+        MarkLabel(height * level, halfWidth, halfWidth * .85f + .05f, "${id.label} ${trim(measured)}")
     }
-    measurements[MeasureId.WAIST]?.let {
-        marks += MarkLabel(land.waistY, land.waistHalf, frontOf(land.hipHalf), "腰围 ${trim(it)}")
-    }
-    measurements[MeasureId.HIP]?.let {
-        marks += MarkLabel(land.hipY, land.hipHalf, frontOf(land.hipHalf), "臀围 ${trim(it)}")
-    }
-    measurements[MeasureId.SHOULDER]?.let {
-        marks += MarkLabel(land.shoulderY + 0.02f, land.shoulderHalf, frontOf(land.chestHalf), "肩宽 ${trim(it)}")
-    }
-    return marks
 }
 
 private fun trim(value: Double): String =

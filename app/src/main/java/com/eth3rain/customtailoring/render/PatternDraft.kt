@@ -215,13 +215,13 @@ object PatternDrafts {
         /** 下摆线。衣长从肩颈点量起，量到下摆；再短也得留出袖窿以下的一段。 */
         private val hemY = (m.lengthCm - NECK_RISE).coerceAtLeast(armholeY + 6.0)
 
-        private val halfHem = m.cm("下摆") / 4
+        private val halfHem = m.finishedCm("下摆") / 4
         private val halfWaist = if (m.has("中腰")) m.cm("中腰") / 4 + 1.0 else null
 
         /** 下摆过腰的款式收腰；衬衫和宽松款是直筒。 */
         private val shaped = halfWaist != null && m.fit != Fit.LOOSE && hemY > waistY + 10
 
-        private val neck = m.cm("领围")
+        private val neck = m.finishedCm("领围")
         private val neckWidthBack = neck / 5 - 0.5
         private val neckWidthFront = neck / 5 + 0.3
 
@@ -424,8 +424,8 @@ object PatternDrafts {
         val halfWidth = (m.upperArmCm + 6.0 + m.easeCm * 0.5) / 2
         val capHeight = armhole * if (structured) 0.66 else 0.6
         val long = type == SleeveType.LONG
-        val length = (m.sleeveLengthCm * if (long) 1.0 else 0.42).coerceAtLeast(capHeight + 8.0)
-        val cuffHalf = if (long) max(m.cm("袖口") / 2, halfWidth * 0.55) else halfWidth * 0.86
+        val length = m.effectiveSleeveLengthCm.coerceAtLeast(capHeight + if (long) 8.0 else 2.0)
+        val cuffHalf = m.effectiveCuffCm / 2
 
         val top = DraftPoint(halfWidth, 0.0)
         val frontUnderarm = DraftPoint(0.0, capHeight)
@@ -467,7 +467,7 @@ object PatternDrafts {
 
     /** 领子。按领型画领片或领口贴边；无领的款式没有这一片。 */
     private fun collarPiece(m: GarmentMeasures, collar: CollarType): List<DraftPiece> {
-        val neck = m.cm("领围")
+        val neck = m.finishedCm("领围")
         val note = "领围 ${format(neck)}"
         return when (collar) {
             CollarType.TURNDOWN -> listOf(turndownCollar(neck))

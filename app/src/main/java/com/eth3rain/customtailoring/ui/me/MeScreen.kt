@@ -207,9 +207,9 @@ private fun GuideCard(onAsk: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("不知道怎么用？", style = MaterialTheme.typography.titleSmall)
-                Text("让使用向导带你走一遍", style = MaterialTheme.typography.bodySmall)
+                Text("问 AI 助手，或直接试穿女装", style = MaterialTheme.typography.bodySmall)
             }
-            Text("问问向导", style = MaterialTheme.typography.labelLarge)
+            Text("AI 助手", style = MaterialTheme.typography.labelLarge)
         }
     }
 }

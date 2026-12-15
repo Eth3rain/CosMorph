@@ -10,6 +10,7 @@ class TailoringRouter(
     private val settings: SettingsRepository,
     private val cloud: TailoringGateway,
     private val demo: TailoringGateway,
+    private val editor: (com.eth3rain.customtailoring.data.local.AppSettings) -> TailoringGateway,
 ) {
     sealed interface Resolved {
         data class Ready(val gateway: TailoringGateway) : Resolved
@@ -20,9 +21,11 @@ class TailoringRouter(
         data class Unavailable(val reason: String, val action: EngineAction) : Resolved
     }
 
-    suspend fun resolve(): Resolved {
+    suspend fun resolve(edit: Boolean = false): Resolved {
         val current = settings.settings.first()
         return when {
+            edit && current.useTryOnAgent && current.agentConfigured -> Resolved.Ready(editor(current))
+            edit && current.useTryOnAgent -> Resolved.Unavailable("请填写向导服务地址和模型名称，或关闭试穿微调开关", EngineAction.CONFIGURE_AGENT)
             current.cloudConfigured -> Resolved.Ready(cloud)
             current.demoMode -> Resolved.DemoFallback(demo)
             else -> Resolved.Unavailable("还没有填写量体服务地址", EngineAction.CONFIGURE_CLOUD)

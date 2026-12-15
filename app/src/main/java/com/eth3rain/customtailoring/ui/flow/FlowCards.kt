@@ -1,5 +1,6 @@
 package com.eth3rain.customtailoring.ui.flow
 
+import com.eth3rain.customtailoring.domain.TryOnEdit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,7 +71,7 @@ import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.Sex
 import com.eth3rain.customtailoring.domain.UserProfile
 import com.eth3rain.customtailoring.export.ExportFormat
-import com.eth3rain.customtailoring.render3d.BodyProfiles
+import com.eth3rain.customtailoring.render3d.SomaSize
 import com.eth3rain.customtailoring.render3d.BodyScene
 import com.eth3rain.customtailoring.render3d.ViewPreset
 import com.eth3rain.customtailoring.render3d.measurementMarks
@@ -93,6 +94,7 @@ internal class CardContext(
     val patternEditable: Boolean,
     val onPickImage: () -> Unit,
     val onSketch: () -> Unit,
+    val onEdit: ((TryOnEdit) -> Unit)?,
     val onSuggestion: (String) -> Unit,
     val onRetry: () -> Unit,
     val onSaveProfile: () -> Unit,
@@ -374,7 +376,7 @@ private fun ProfileEditor(initial: FlowProfile, onSend: (String) -> Unit, onCanc
 @Composable
 private fun MeasureCard(measurements: BodyMeasurements, context: CardContext) {
     val sex = context.profile.sex.takeIf { it != Sex.UNSPECIFIED } ?: Sex.MALE
-    val body = remember(measurements, sex) { BodyProfiles.from(measurements, sex) }
+    val body = remember(measurements, sex) { SomaSize.from(measurements, sex) }
     val labels = remember(body, measurements) { measurementMarks(body, measurements) }
     var zoomed by remember { mutableStateOf(false) }
 
@@ -467,7 +469,7 @@ private fun BodyDialog(
     sex: Sex,
     onDismiss: () -> Unit,
 ) {
-    val body = remember(measurements, sex) { BodyProfiles.from(measurements, sex) }
+    val body = remember(measurements, sex) { SomaSize.from(measurements, sex) }
     val labels = remember(body, measurements) { measurementMarks(body, measurements) }
     var preset by remember { mutableStateOf(ViewPreset.FRONT) }
     // 换一个视角就重新对一次相机

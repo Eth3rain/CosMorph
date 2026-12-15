@@ -176,6 +176,14 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             item { SettingsSection("使用向导") }
             item {
+                SettingSwitch(
+                    title = "试穿微调使用向导模型",
+                    subtitle = "开启后，试穿修改会把本句文字、当前尺寸和款式发至下方服务，不附照片和聊天记录。使用支持流式对话的模型。",
+                    checked = settings.useTryOnAgent,
+                    onCheckedChange = { value -> vm.update { it.copy(useTryOnAgent = value) } },
+                )
+            }
+            item {
                 SettingField(
                     value = settings.agentBaseUrl,
                     onValueChange = { value -> vm.update { it.copy(agentBaseUrl = value) } },

@@ -387,9 +387,9 @@ private fun MainTabsScreen(
             ExtendedFloatingActionButton(
                 onClick = { onOpenDetail(Routes.AGENT) },
                 icon = { Icon(Icons.Outlined.SmartToy, contentDescription = null) },
-                text = { Text("使用向导") },
+                text = { Text("AI 助手") },
                 // 悬浮按钮的文字不会自动进入无障碍树，这里显式补上
-                modifier = Modifier.semantics { contentDescription = "打开使用向导" },
+                modifier = Modifier.semantics { contentDescription = "打开 AI 助手" },
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             )

@@ -34,6 +34,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import com.eth3rain.customtailoring.render3d.*
+import com.eth3rain.customtailoring.ui.flow.ManualFit
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +81,7 @@ fun AgentScreen(
 
     fun perform(action: AgentAction) {
         when (action.type) {
+            ActionType.TRY_ON -> vm.localFit(action.target,true)
             ActionType.NAVIGATE -> {
                 onClose()
                 onOpen(action.target)
@@ -104,10 +110,11 @@ fun AgentScreen(
             .imePadding(),
     ) {
         BackTopBar(
-            title = "使用向导",
+            title = "AI 助手",
             onBack = onClose,
             actions = {
-                IconButton(onClick = vm::clear, enabled = state.messages.isNotEmpty()) {
+                TextButton(onClick=vm::togglePanel) {Text(if(vm.panelVisible.collectAsState().value)"收起试穿" else "三维试穿")}
+                IconButton(onClick = vm::clear, enabled = state.messages.isNotEmpty() || vm.fitting.collectAsState().value != null) {
                     Icon(Icons.Outlined.DeleteSweep, contentDescription = "清空对话")
                 }
             },
@@ -136,11 +143,38 @@ fun AgentScreen(
             }
         }
 
+        val fitting by vm.fitting.collectAsState()
+        val panel by vm.panelVisible.collectAsState()
         val listState = rememberLazyListState()
         LaunchedEffect(state.messages.size, state.busy) {
             if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.lastIndex)
         }
 
+        if(panel && fitting!=null){
+            val f=fitting!!
+            var large by remember { mutableStateOf(false) }
+            val height=LocalConfiguration.current.screenHeightDp
+            val scene: @Composable () -> Unit = {
+                Box(Modifier.fillMaxWidth().height((height*.31f).dp).background(Color(0xfff3f0ed))){
+                    TryOnScene(size=f.body,style=f.style(),viewDistance=1.48f,modifier=Modifier.fillMaxSize())
+                    TextButton(onClick={ large=true },modifier=Modifier.align(Alignment.TopEnd)){Text("全屏")}
+                }
+            }
+            if(!large)scene() else androidx.compose.ui.window.Dialog(onDismissRequest={large=false},
+                properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+                Box(Modifier.fillMaxSize().background(Color(0xfff3f0ed))){
+                    TryOnScene(size=f.body,style=f.style(),viewDistance=1.7f,modifier=Modifier.fillMaxSize())
+                    TextButton(onClick={large=false},modifier=Modifier.align(Alignment.TopEnd)){Text("返回")}
+                }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=12.dp),
+                verticalAlignment=Alignment.CenterVertically){
+                ManualFit(f.body,f.style(),vm::adjust)
+                OutfitEdit(f,vm::display)
+                TextButton(onClick={vm.localFit("撤销")}){Text("撤销")}
+                TextButton(onClick=vm::togglePanel){Text("收起")}
+            }
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -163,6 +197,9 @@ fun AgentScreen(
                     .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                (Look.entries.map{it.title}+if(fitting!=null)listOf("换成藏蓝色","袖子缩短2厘米","撤销") else emptyList()).forEach { label ->
+                    ChatSuggestionChip(label,onClick={vm.send(label)})
+                }
                 suggestionsFor(state).forEach { suggestion ->
                     ChatSuggestionChip(suggestion, onClick = { vm.send(suggestion) })
                 }
@@ -217,10 +254,10 @@ private fun Welcome() {
             )
         }
         Spacer(Modifier.height(16.dp))
-        Text("我是使用向导", style = MaterialTheme.typography.titleLarge)
+        Text("试穿一件新衣", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(6.dp))
         Text(
-            "不知道怎么用这个应用？问我就行。我可以教你操作，也可以直接带你去做某一步。",
+            "点下方款式，或输入「换成藏蓝色西装」。本地样衣默认使用 171 cm 女性人台，可手动调整，不会改写量体记录。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

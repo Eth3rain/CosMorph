@@ -1,7 +1,6 @@
 package com.eth3rain.customtailoring.flow
 
 import android.util.Base64
-import com.eth3rain.customtailoring.data.local.AppSettings
 import com.eth3rain.customtailoring.data.local.SettingsRepository
 import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.EngineKind
@@ -45,31 +44,41 @@ import java.io.File
  * 量体制版大模型的云端实现：OpenAI 兼容的 /v1/chat/completions 接口，SSE 流式返回，多模态消息。
  * 地址用设置里的「量体服务地址」，不需要用户另外配置。协议见 README「接入真实后端」第 1 节。
  */
-class OpenAiTailoringGateway(
+class OpenAiTailoringGateway internal constructor(
     private val client: OkHttpClient,
     private val json: Json,
-    private val settings: SettingsRepository,
+    private val editor: com.eth3rain.customtailoring.data.local.AppSettings? = null,
+    private val cloudBase: suspend () -> String,
 ) : TailoringGateway {
+
+    constructor(client: OkHttpClient, json: Json, settings: SettingsRepository) :
+        this(client, json, null, { settings.settings.first().cloudBaseUrl })
 
     override val kind = EngineKind.CLOUD
 
     override fun chat(request: FlowRequest): Flow<FlowEvent> = callbackFlow {
-        val config: AppSettings = settings.settings.first()
         val payload = buildJsonObject {
             // 不带 model：量体制版用哪个模型由服务端决定，用户不用配置
             put("stream", true)
             put("temperature", 0.4)
-            put("messages", messages(request))
+            if (editor == null) put("messages", messages(request)) else {
+                require(request.state.stage == FlowStage.TRYON)
+                put("model",editor.agentModel)
+                put("messages",editMessages(request))
+            }
         }.toString()
 
         val httpRequest = Request.Builder()
-            .url(Urls.join(Urls.apiBase(config.cloudBaseUrl), "v1/chat/completions"))
+            .url(if(editor==null) Urls.join(Urls.apiBase(cloudBase()), "v1/chat/completions")
+                 else Urls.join(Urls.normalizeBase(editor.agentBaseUrl), "chat/completions"))
+            .apply { editor?.agentApiKey?.takeIf { it.isNotBlank() }?.let { header("Authorization","Bearer $it") } }
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
         // 已经收到的全部文字；从数据块标记开始的部分不显示给用户
         val received = StringBuilder()
         var emitted = 0
+        var finished = false
 
         fun emitVisible() {
             val cut = received.indexOf(FlowBlockParser.MARKER)
@@ -85,16 +94,27 @@ class OpenAiTailoringGateway(
         }
 
         fun finish() {
+            if (finished) return
+            finished = true
             val parsed = FlowBlockParser.parse(received.toString())
             emitVisible()
-            parsed.block?.let { trySend(FlowEvent.Block(it)) }
+            if (editor != null && parsed.block?.edit == null &&
+                (parsed.block != null || received.contains(FlowBlockParser.MARKER) || received.contains("```actions"))) {
+                trySend(FlowEvent.Error("模型没有返回可用的试穿修改，已保留当前参数。"))
+                close()
+                return
+            }
+            parsed.block?.let { trySend(FlowEvent.Block(if(editor==null) it else FlowBlock(edit=it.edit))) }
             trySend(FlowEvent.Done)
             close()
         }
 
         val listener = object : EventSourceListener() {
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
-                if (data == "[DONE]") return
+                if (data == "[DONE]") {
+                    finish()
+                    return
+                }
                 val delta = runCatching {
                     json.parseToJsonElement(data).jsonObject["choices"]?.jsonArray?.first()?.jsonObject
                         ?.get("delta")?.jsonObject?.get("content")?.jsonPrimitive?.content
@@ -108,6 +128,7 @@ class OpenAiTailoringGateway(
             override fun onClosed(eventSource: EventSource) = finish()
 
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
+                if (finished) return
                 if (response != null && !response.isSuccessful) {
                     trySend(FlowEvent.Error("量体服务返回 HTTP ${response.code}"))
                 } else {
@@ -122,9 +143,48 @@ class OpenAiTailoringGateway(
     }
 
     /** 组装发给模型的消息：系统提示在前，后面是对话历史和用户这一句。 */
+    private fun editMessages(request: FlowRequest): JsonArray {
+        val state=request.state
+        val pattern=requireNotNull(state.pattern)
+        val m=com.eth3rain.customtailoring.engine.GarmentMeasures(pattern,requireNotNull(state.measurements),state.profile.sex)
+        val current=buildJsonObject {
+            put("netCm",json.encodeToJsonElement(BodyMeasurements.serializer(),BodyMeasurements(values=state.measurements.values)))
+            put("category",m.category.name)
+            put("fabric",pattern.spec.fabric.name)
+            put("fit",pattern.spec.fit.name)
+            put("colorArgb",pattern.spec.colorArgb)
+            put("sleeveType",m.sleeveType.name)
+            put("collarType",m.collarType.name)
+            put("easeCm",m.easeCm)
+            put("finishedCm",buildJsonObject {
+                for (name in listOf("胸围","中腰","肩宽","下摆","袖长","袖口","领围",m.category.lengthLabel))
+                    if (m.has(name)) put(name,when(name) {
+                        "袖长" -> m.effectiveSleeveLengthCm
+                        "袖口" -> m.effectiveCuffCm
+                        else -> m.finishedCm(name)
+                    })
+            })
+        }
+        val prompt="""
+            你是试穿调整助手。当前状态为 $current 。只依据本次用户请求，缺少信息先澄清。
+            中文简答。需要更改时在末尾给出唯一的 ```flow 代码块，内容为 JSON。只提供改动字段、单位为厘米的绝对值。
+            示例格式（仅示例）：
+            ```flow
+            {"edit":{"measurementsCm":{"HEIGHT":160,"CHEST":84,"WAIST":66,"HIP":90,"SHOULDER":38},"design":{"lengthCm":60,"sleeveLengthCm":24,"sleeveType":"SHORT","collarType":"STAND","collarCm":37,"hemCm":104,"easeCm":9},"sizeSpec":[{"name":"中腰","valueCm":84}],"fabric":"LINEN","colorArgb":4283660387}}
+            ```
+            净体写 measurementsCm，成衣胸围、中腰、肩宽和袖口写 sizeSpec。相对调整从 finishedCm 计算。
+            面料可用 COTTON LINEN SILK WOOL DENIM POLYESTER BLEND。袖型 LONG SHORT SLEEVELESS，领型 TURNDOWN STAND ROUND VNECK NONE。
+            只允许 edit。禁止返回 stage、profile、pattern、actions。不要声称已经执行或验证合身程度。
+        """.trimIndent()
+        return buildJsonArray {
+            add(message("system",JsonPrimitive(prompt)))
+            add(message("user",JsonPrimitive(request.message.text)))
+        }
+    }
+
     private suspend fun messages(request: FlowRequest): JsonArray = withContext(Dispatchers.IO) {
         buildJsonArray {
-            add(message("system", text(systemPrompt(request))))
+            add(message("system", JsonPrimitive(systemPrompt(request))))
             // 量体阶段模型要看照片：照片放在对话最前面那条用户消息里
             val withPhotos = request.state.stage == FlowStage.INFO || request.state.stage == FlowStage.MEASURE
             var photosSent = false
@@ -157,7 +217,7 @@ class OpenAiTailoringGateway(
                         } else {
                             item.text
                         }
-                        add(message("assistant", text(content)))
+                        add(message("assistant", JsonPrimitive(content)))
                     }
 
                     // 前端的提示已经通过 blocked 字段告诉模型了，不再重复
@@ -197,8 +257,13 @@ class OpenAiTailoringGateway(
               用户在对话里改了品类、版型、袖长、领型、衣长等，都要写进 pattern（design.lengthCm 在上装是衣长，在裤装是裤长、在裙装是裙长）。
               展开图由应用按这些数据绘制。
             - 试穿：告诉用户可以三维试穿了，模型由应用按 pattern 绘制，会穿在用户的三维人体上。用户会用对话提出修改
-              （例如「袖子太长，剪短一点」「换个颜色」），按意思更新 pattern 里的品类、版型、袖型、领型、衣长、袖长、松量、颜色，
-              模型跟着更新；没有改动就不要说模型更新了。
+              （例如「袖子剪短 2 厘米」「腰围改成 82 厘米」）。根据当前数据计算修改后的值。改衣服用 edit.design，
+              改净体身高、胸围、腰围、臀围、肩宽用 edit.measurementsCm，改颜色用 edit.colorArgb（不透明 ARGB 十进制）。
+              改版型用 edit.fit，改面料用 edit.fabric。改成衣胸围、肩宽、中腰、袖口时，用 edit.sizeSpec，
+              名称与 pattern.sizeSpec 一致。例如成衣胸围改成 108 厘米、袖口改成 26 厘米时输出
+              {"edit":{"sizeSpec":[{"name":"胸围","valueCm":108},{"name":"袖口","valueCm":26}]}}。
+              成衣胸围只改变服装。净体胸围写入 edit.measurementsCm.CHEST。换品类仍返回完整 pattern。
+              只写用户要求修改的项，应用会将这些值合入当前记录。
             - 保存：告诉用户全部完成，可以选择格式保存。
             必须遵守的规则：
             1. 只有用户明确说「下一步」时，才能把数据块里的 stage 写成下一个阶段。用户没说时不要改 stage，并适时提醒用户「准备好后说下一步」。
@@ -214,6 +279,11 @@ class OpenAiTailoringGateway(
             ```
             4. suggestions 是 2 到 4 条快捷回复，可以有一条是「下一步」。
             5. 款式是照参考图、勾勒图还是文字做的（spec.source、spec.referencePhotoPaths）由应用记录，你不用写。
+            6. 局部修改示例。原袖长 58 厘米、用户要求剪短 2 厘米时，输出：
+            ```flow
+            {"edit":{"design":{"sleeveLengthCm":56}}}
+            ```
+            净体腰围设为 82 厘米时输出 edit.measurementsCm={"WAIST":82}。单位均为厘米，缺少基准或含义不明确时先询问。
             回答要求：简体中文，简洁友好，每次不超过 200 字。
             当前阶段：${request.state.stage.name}
             当前状态（JSON）：$state

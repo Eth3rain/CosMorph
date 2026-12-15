@@ -1,5 +1,6 @@
 package com.eth3rain.customtailoring.ui.flow
 
+import com.eth3rain.customtailoring.domain.TryOnEdit
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
@@ -157,6 +158,21 @@ class FlowViewModel(
         }
     }
 
+    fun manualEdit(edit: TryOnEdit) {
+        val current = _state.value
+        if (current.busy || current.stage != FlowStage.TRYON) return
+        val base = current.toFlowState()
+        val next = FlowRules.apply(base, FlowBlock(edit = edit))
+        if (base == next) return
+        val profile = next.profile.copy(heightCm = edit.measurementsCm[com.eth3rain.customtailoring.domain.MeasureId.HEIGHT] ?: next.profile.heightCm)
+        val updated = current.copy(measurements = next.measurements, pattern = next.pattern, profile = profile, busy = true)
+        _state.value = updated
+        viewModelScope.launch {
+            try { persist(updated.toFlowState()) }
+            finally { _state.update { it.copy(busy = false) } }
+        }
+    }
+
     fun setInput(value: String) = _state.update { it.copy(input = value) }
 
     fun send(raw: String) {
@@ -308,7 +324,7 @@ class FlowViewModel(
         // 带了图片的这一句先存盘：图片文件从此有记录引用着，这一轮中途中断也不会留下没人管的文件
         if (user.imagePaths.isNotEmpty()) viewModelScope.launch { persist(_state.value.toFlowState()) }
         job = viewModelScope.launch {
-            when (val resolved = container.tailoring.resolve()) {
+            when (val resolved = container.tailoring.resolve(edit = _state.value.stage == FlowStage.TRYON && !user.text.contains("下一步") && user.imagePaths.isEmpty())) {
                 is TailoringRouter.Resolved.Unavailable -> {
                     // 这一问一答都收不回来时，刚为它导入的图片也删掉
                     user.imagePaths.forEach { container.photos.delete(it) }
@@ -412,8 +428,8 @@ class FlowViewModel(
                 streaming = false,
                 card = FlowCard(
                     profile = data.profile?.let { next.profile },
-                    measurements = data.measurements?.let { next.measurements },
-                    pattern = data.pattern?.let { next.pattern },
+                    measurements = next.measurements?.takeIf { data.measurements != null || it != base.measurements },
+                    pattern = next.pattern?.takeIf { data.pattern != null || it != base.pattern },
                     exports = data.exports.orEmpty(),
                 ).takeUnless { it.isEmpty },
                 suggestions = data.suggestions.filter { it.isNotBlank() }.distinct().take(MAX_SUGGESTIONS),

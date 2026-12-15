@@ -91,6 +91,7 @@ class AppContainer(app: Application) {
         settings = settings,
         cloud = OpenAiTailoringGateway(http, json, settings),
         demo = DemoTailoringGateway(),
+        editor = { config -> OpenAiTailoringGateway(http,json,config) { config.agentBaseUrl } },
     )
 
     /** 使用向导（接入的大模型）的选择入口。 */

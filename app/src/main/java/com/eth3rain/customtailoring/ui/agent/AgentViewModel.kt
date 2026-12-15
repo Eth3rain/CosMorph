@@ -1,5 +1,7 @@
 package com.eth3rain.customtailoring.ui.agent
 
+import com.eth3rain.customtailoring.render3d.FittingSession
+import com.eth3rain.customtailoring.domain.TryOnEdit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eth3rain.customtailoring.di.AppContainer
@@ -61,6 +63,46 @@ class AgentViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(AgentUiState())
     val state: StateFlow<AgentUiState> = _state.asStateFlow()
 
+    internal val fitting = MutableStateFlow<FittingSession?>(null)
+    internal val panelVisible = MutableStateFlow(false)
+    private val history = ArrayDeque<FittingSession>()
+    internal fun togglePanel() {
+        if (fitting.value == null) fitting.value=FittingSession()
+        panelVisible.value=!panelVisible.value
+    }
+    internal fun display(next:FittingSession) {
+        fitting.value?.takeIf{it!=next}?.let { history.addLast(it);if(history.size>20)history.removeFirst() }
+        fitting.value=next
+        panelVisible.value=true
+    }
+    internal fun adjust(e:TryOnEdit){display((fitting.value?:FittingSession()).edit(e))}
+    internal fun localFit(text:String, action:Boolean=false):Boolean {
+        val current=fitting.value
+        if(current==null && !action && !listOf("A款","衬衫","T恤","t恤","Ｔ恤","西装","礼服","连衣裙","裙","裤").any{text.contains(it)})return false
+        val msg=try {
+            when(text){
+                "撤销","撤销修改" -> {
+                    if(current==null && !action)return false
+                    if(history.isEmpty())"暂无可撤销的修改" else {
+                        fitting.value=history.removeLast();panelVisible.value=true
+                        "已撤销 · "+fitting.value!!.summary()
+                    }
+                }
+                else -> {
+                    val updated=(current?:FittingSession()).command(text)
+                    if(updated==null && !action)return false
+                    if(updated==null)"未识别这条试穿指令，请选择款式或填写尺寸" else {
+                        display(updated)
+                        "本地试穿 · "+updated.summary()
+                    }
+                }
+            }
+        }catch(e:IllegalArgumentException){e.message?:"请核对尺寸"}
+        val user=ChatMessage(nextId++, ChatRole.USER, text)
+        val reply=ChatMessage(nextId++,ChatRole.ASSISTANT,msg)
+        _state.update{it.copy(messages=it.messages+user+reply,input=if(action)it.input else "",unavailableReason=null,gatewayKind=null)}
+        return true
+    }
     private var nextId = 1L
 
     private var streamJob: Job? = null
@@ -69,12 +111,14 @@ class AgentViewModel(private val container: AppContainer) : ViewModel() {
 
     fun clear() {
         streamJob?.cancel()
+        fitting.value=null;panelVisible.value=false;history.clear()
         _state.value = AgentUiState()
     }
 
     fun send(raw: String) {
         val text = raw.trim()
         if (text.isEmpty() || _state.value.busy) return
+        if(localFit(text))return
         val user = ChatMessage(nextId++, ChatRole.USER, text)
         val pending = ChatMessage(nextId++, ChatRole.ASSISTANT, "", streaming = true)
         _state.update {
@@ -150,7 +194,7 @@ class AgentViewModel(private val container: AppContainer) : ViewModel() {
         return AgentContext(
             currentRoute = "agent",
             demoMode = settings.demoMode,
-            recordSummary = summary,
+            recordSummary = summary + (fitting.value?.let{"，当前试穿 "+it.summary()}?:""),
         )
     }
 

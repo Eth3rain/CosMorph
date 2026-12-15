@@ -60,6 +60,8 @@ import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.PatternSource
 import com.eth3rain.customtailoring.domain.Sex
+import com.eth3rain.customtailoring.domain.SizeSpecItem
+import com.eth3rain.customtailoring.engine.GarmentMeasures
 import com.eth3rain.customtailoring.render.DraftPalette
 import com.eth3rain.customtailoring.render.PatternDraft
 import com.eth3rain.customtailoring.render.PatternDraftPainter
@@ -109,6 +111,9 @@ internal fun PatternCard(
 ) {
     val spec = pattern.spec
     val sex = context.profile.sex.takeIf { it != Sex.UNSPECIFIED } ?: Sex.MALE
+    val sizeRows = remember(pattern, measurements, sex) {
+        measurements?.let { GarmentMeasures(pattern, it, sex).rows() } ?: pattern.sizeSpec
+    }
     val built = remember(pattern, measurements, sex) {
         // 模型给的制版数据不合常理时画不出来，卡片上就不放展开图
         measurements?.let { body ->
@@ -162,9 +167,9 @@ internal fun PatternCard(
             Spacer(Modifier.height(12.dp))
             DraftView(built.first, built.second, spec.colorArgb, Modifier.fillMaxWidth().clickable { zoomed = true })
         }
-        if (pattern.sizeSpec.isNotEmpty()) {
+        if (sizeRows.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
-            SpecGrid(pattern)
+            SpecGrid(sizeRows)
         }
         DesignAdjustments(pattern)
         if (pattern.notes.isNotEmpty()) {
@@ -255,14 +260,14 @@ private fun ReferenceRow(source: PatternSource, paths: List<String>) {
 /** 成品规格表：两列排开的「名称 数值」。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SpecGrid(pattern: FlowPattern) {
+private fun SpecGrid(rows: List<SizeSpecItem>) {
     FlowRow(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         maxItemsInEachRow = 2,
     ) {
-        pattern.sizeSpec.forEach { item ->
+        rows.forEach { item ->
             Row(Modifier.weight(1f).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(item.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 Text(

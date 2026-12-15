@@ -33,6 +33,7 @@ data class AppSettings(
     val agentBaseUrl: String = "",
     val agentApiKey: String = "",
     val agentModel: String = "",
+    val useTryOnAgent: Boolean = false,
 ) {
     val cloudConfigured: Boolean get() = cloudBaseUrl.isNotBlank()
 
@@ -50,6 +51,7 @@ class SettingsRepository(context: Context) {
         val CLOUD_BASE_URL = stringPreferencesKey("cloud_base_url")
         val AGENT_BASE_URL = stringPreferencesKey("agent_base_url")
         val AGENT_API_KEY = stringPreferencesKey("agent_api_key")
+        val TRYON_AGENT = booleanPreferencesKey("use_tryon_agent")
         val AGENT_MODEL = stringPreferencesKey("agent_model")
     }
 
@@ -67,6 +69,7 @@ class SettingsRepository(context: Context) {
             prefs[Keys.CLOUD_BASE_URL] = next.cloudBaseUrl.trim()
             prefs[Keys.AGENT_BASE_URL] = next.agentBaseUrl.trim()
             prefs[Keys.AGENT_API_KEY] = next.agentApiKey.trim()
+            prefs[Keys.TRYON_AGENT] = next.useTryOnAgent
             prefs[Keys.AGENT_MODEL] = next.agentModel.trim()
         }
     }
@@ -78,6 +81,7 @@ class SettingsRepository(context: Context) {
         cloudBaseUrl = this[Keys.CLOUD_BASE_URL] ?: "",
         agentBaseUrl = this[Keys.AGENT_BASE_URL] ?: "",
         agentApiKey = this[Keys.AGENT_API_KEY] ?: "",
+        useTryOnAgent = this[Keys.TRYON_AGENT] ?: false,
         agentModel = this[Keys.AGENT_MODEL] ?: "",
     )
 
