@@ -137,12 +137,13 @@ fun PageCountBand(label: String) {
 }
 
 /**
- * 没有内容时的样子，照着 LOFTER 空作品区的做法：一个灰色的线框图标、一行灰色的标题和一句说明，
+ * 没有内容时的样子，照着 LOFTER 空作品区的做法：一张插画或线框图标、一行灰色的标题和一句说明，
  * 下面一枚淡底深字的胶囊按钮（34dp 高）。没有可做的动作时不放按钮。
  */
 @Composable
 fun PageEmptyState(
     icon: ImageVector,
+    illustration: (@Composable () -> Unit)? = null,
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
@@ -156,12 +157,16 @@ fun PageEmptyState(
             .padding(horizontal = 32.dp, vertical = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = scheme.outline,
-            modifier = Modifier.size(56.dp),
-        )
+        if (illustration != null) {
+            illustration()
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = scheme.outline,
+                modifier = Modifier.size(56.dp),
+            )
+        }
         Spacer(Modifier.height(20.dp))
         Text(
             text = title,

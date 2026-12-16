@@ -45,6 +45,8 @@ import com.eth3rain.customtailoring.domain.AgentAction
 import com.eth3rain.customtailoring.ui.ModelIdentitySheet
 import com.eth3rain.customtailoring.ui.ModelIdentityViewModel
 import com.eth3rain.customtailoring.ui.appViewModel
+import com.eth3rain.customtailoring.ui.components.Mascot
+import com.eth3rain.customtailoring.ui.components.MascotPose
 import com.eth3rain.customtailoring.ui.components.ChatBubble
 import com.eth3rain.customtailoring.ui.components.ChatHeader
 import com.eth3rain.customtailoring.ui.components.ChatInputBar
@@ -234,7 +236,11 @@ private fun Welcome(modelAvatar: String?, modelName: String) {
             .padding(horizontal = 16.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ModelAvatar(avatarPath = modelAvatar, size = 72.dp)
+        if (modelAvatar.isNullOrBlank()) {
+            Mascot(MascotPose.WAVE, 112.dp)
+        } else {
+            ModelAvatar(avatarPath = modelAvatar, size = 72.dp)
+        }
         Spacer(Modifier.height(16.dp))
         Text("我是$modelName", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(6.dp))

@@ -30,6 +30,8 @@ import com.eth3rain.customtailoring.di.AppContainer
 import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.domain.TailoringRecord
 import com.eth3rain.customtailoring.ui.appViewModel
+import com.eth3rain.customtailoring.ui.components.Mascot
+import com.eth3rain.customtailoring.ui.components.MascotPose
 import com.eth3rain.customtailoring.ui.components.BackTopBar
 import com.eth3rain.customtailoring.ui.components.PageCountBand
 import com.eth3rain.customtailoring.ui.components.PageEmptyState
@@ -92,6 +94,9 @@ fun RecordsScreen(
                 // 量体那一类和「全部」空着时可以去量体；版型、试穿要从底栏中间的加号进
                 val canMeasure = filter == null || filter == FlowModule.MEASURE
                 PageEmptyState(
+                    illustration = if (filter == null) {
+                        { Mascot(MascotPose.BOOK, 112.dp) }
+                    } else null,
                     icon = when (filter) {
                         FlowModule.MEASURE -> RecordKind.BODY
                         FlowModule.PATTERN -> RecordKind.PATTERN

@@ -68,6 +68,8 @@ import com.eth3rain.customtailoring.export.ExportFormat
 import com.eth3rain.customtailoring.ui.ModelIdentitySheet
 import com.eth3rain.customtailoring.ui.ModelIdentityViewModel
 import com.eth3rain.customtailoring.ui.appViewModel
+import com.eth3rain.customtailoring.ui.components.Mascot
+import com.eth3rain.customtailoring.ui.components.MascotPose
 import com.eth3rain.customtailoring.ui.components.BrandButton
 import com.eth3rain.customtailoring.ui.components.CHAT_AVATAR
 import com.eth3rain.customtailoring.ui.components.ChatBubble
@@ -331,6 +333,11 @@ private fun FinishedBar(module: FlowModule, starting: Boolean, onGo: () -> Unit)
             Modifier.padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val config = androidx.compose.ui.platform.LocalConfiguration.current
+            if (config.screenWidthDp >= 360 * config.fontScale) {
+                Mascot(MascotPose.CHEER, 44.dp)
+                Spacer(Modifier.width(8.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     if (measuring) "量体完成，已存为体型" else "版型已保存",

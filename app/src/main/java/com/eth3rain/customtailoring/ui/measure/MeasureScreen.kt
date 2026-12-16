@@ -69,6 +69,8 @@ import com.eth3rain.customtailoring.domain.CommunityUser
 import com.eth3rain.customtailoring.domain.ExamplePhoto
 import com.eth3rain.customtailoring.domain.MAX_MEASURE_PHOTOS
 import com.eth3rain.customtailoring.ui.appViewModel
+import com.eth3rain.customtailoring.ui.components.Mascot
+import com.eth3rain.customtailoring.ui.components.MascotPose
 import com.eth3rain.customtailoring.ui.components.BackTopBar
 import com.eth3rain.customtailoring.ui.components.BottomActions
 import com.eth3rain.customtailoring.ui.components.ErrorNotice
@@ -135,17 +137,23 @@ fun MeasureScreen(
                 .padding(horizontal = 20.dp),
         ) {
             Spacer(Modifier.height(12.dp))
-            Text("拍摄要点", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                if (examples.isEmpty()) {
-                    "照着示意图拍，更容易量准"
-                } else {
-                    "左右滑动可以看示意图，以及其他用户授权分享的照片"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("拍摄要点", style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        if (examples.isEmpty()) {
+                            "照着示意图拍，更容易量准"
+                        } else {
+                            "左右滑动可以看示意图，以及其他用户授权分享的照片"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Mascot(MascotPose.MEASURE, 68.dp)
+            }
             Spacer(Modifier.height(12.dp))
             ExamplePager(examples)
             Spacer(Modifier.height(16.dp))

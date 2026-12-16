@@ -21,9 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCut
-import androidx.compose.material.icons.outlined.Straighten
-import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +35,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +48,8 @@ import com.eth3rain.customtailoring.domain.TailoringRecord
 import com.eth3rain.customtailoring.domain.sourcesFor
 import com.eth3rain.customtailoring.ui.appViewModel
 import com.eth3rain.customtailoring.ui.components.BAR_HEIGHT
+import com.eth3rain.customtailoring.ui.components.Mascot
+import com.eth3rain.customtailoring.ui.components.MascotPose
 import com.eth3rain.customtailoring.ui.components.barBottomInset
 import com.eth3rain.customtailoring.ui.components.displayName
 import com.eth3rain.customtailoring.ui.navigation.Routes
@@ -64,10 +62,10 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 /** 底部导航栏中间的加号菜单里的三个入口，各对应一个模块（[FlowModule]）。量体是最有特色的一个，在菜单里占满最上面一行。 */
-enum class PlusModule(val label: String, val flow: FlowModule, val icon: ImageVector) {
-    MEASURE("量体", FlowModule.MEASURE, Icons.Outlined.Straighten),
-    TRYON("试穿", FlowModule.TRYON, Icons.Outlined.ViewInAr),
-    PATTERN("制版", FlowModule.PATTERN, Icons.Outlined.ContentCut),
+enum class PlusModule(val label: String, val flow: FlowModule, val pose: MascotPose) {
+    MEASURE("量体", FlowModule.MEASURE, MascotPose.MEASURE),
+    TRYON("试穿", FlowModule.TRYON, MascotPose.TRYON),
+    PATTERN("制版", FlowModule.PATTERN, MascotPose.PATTERN),
 }
 
 /** 这个模块从头开始时去的第一页：量体从拍照开始；制版、试穿都先选一个体型。 */
@@ -252,8 +250,8 @@ private const val PILL_LIFT = 0.25f
 private const val PILL_LIFT_DARKENED = 0.2f
 
 /**
- * 菜单里的一个大胶囊：从 [colour] 横向渐变到浅色，白色的图标和名字，按下时缩一点。
- * 有 [note] 时写在名字下面一行，图标和文字整组居中，不往渐变浅的那头偏。
+ * 菜单里的一个大胶囊：从 [colour] 横向渐变到浅色，吉祥物和白色标题，按下时缩一点。
+ * 有 [note] 时写在名字下面一行，吉祥物和文字整组居中，不往渐变浅的那头偏。
  */
 @Composable
 private fun PlusPill(
@@ -277,12 +275,19 @@ private fun PlusPill(
             .clip(CircleShape)
             .background(brush)
             .clickable(interactionSource = source, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(module.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
-        Spacer(Modifier.width(12.dp))
+        if (module == PlusModule.MEASURE) {
+            Mascot(module.pose, 76.dp)
+        } else {
+            // 两个半宽入口优先留出标题所需的宽度。
+            Box(Modifier.weight(1f, fill = false)) {
+                Mascot(module.pose, 64.dp)
+            }
+        }
+        Spacer(Modifier.width(6.dp))
         Column {
             Text(module.label, style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
             if (note != null) {
