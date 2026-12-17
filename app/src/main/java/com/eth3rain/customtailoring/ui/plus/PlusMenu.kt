@@ -25,6 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -133,6 +134,7 @@ fun PlusMenu(
     visible: Boolean,
     onDismiss: () -> Unit,
     onPick: (PlusModule) -> Unit,
+    onDemo: () -> Unit,
 ) {
     // 两处都用全名调用，免得外面套着 Column / Row 时被解析成它们专用的重载
     androidx.compose.animation.AnimatedVisibility(
@@ -170,6 +172,13 @@ fun PlusMenu(
                             bottom = barBottomInset() + BAR_HEIGHT + PILL_ABOVE_BAR,
                         ),
                 ) {
+                    FilledTonalButton(
+                        onClick = onDemo,
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                    ) {
+                        Text("固定演示　量体 → 制衣 → 试穿")
+                    }
+                    Spacer(Modifier.height(PILL_GAP))
                     PlusPill(
                         module = PlusModule.MEASURE,
                         colour = MaterialTheme.colorScheme.primary,

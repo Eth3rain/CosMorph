@@ -63,6 +63,7 @@ import com.eth3rain.customtailoring.ui.community.SearchScreen
 import com.eth3rain.customtailoring.ui.community.TopicScreen
 import com.eth3rain.customtailoring.ui.community.UserPageScreen
 import com.eth3rain.customtailoring.ui.appViewModel
+import com.eth3rain.customtailoring.ui.flow.FixedDemoScreen
 import com.eth3rain.customtailoring.ui.components.BarTab
 import com.eth3rain.customtailoring.ui.components.LocalSnackbarHostState
 import com.eth3rain.customtailoring.ui.components.PlusKey
@@ -155,6 +156,10 @@ fun MainScreen() {
                         onTabConsumed = { pendingTab = null },
                         onOpenDetail = navController::navigate,
                     )
+                }
+
+                composable(Routes.FIXED_DEMO) {
+                    Page { FixedDemoScreen(onExit = ::back) }
                 }
 
                 composable(
@@ -524,6 +529,10 @@ private fun MainTabsScreen(
             visible = menuOpen,
             onDismiss = { menuOpen = false },
             onPick = { pick(it.flow) },
+            onDemo = {
+                menuOpen = false
+                onOpenDetail(Routes.FIXED_DEMO)
+            },
         )
         if (askedModule != null && pending != null) {
             ResumeDialog(

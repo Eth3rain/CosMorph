@@ -166,11 +166,11 @@ fun BodyScene(
 private const val DEFAULT_CLOTH_COLOR = 0xFF2F5D8A
 
 /** 相机方位角变化超过这个数（弧度，约 1.7°）才重新摆放标注，免得转动时每帧都重组。 */
-private const val AZIMUTH_STEP = 0.03f
+internal const val AZIMUTH_STEP = 0.03f
 
 /** 创建一个纯色材质，并在离开组合时释放。 */
 @Composable
-private fun rememberMaterial(
+internal fun rememberMaterial(
     loader: MaterialLoader,
     color: Color,
     roughness: Float = 0.8f,
@@ -277,7 +277,7 @@ data class MarkPlacement(val start: Position, val end: Position, val text: Posit
  * 两者都朝相机方向挪出身体表面。[azimuth] 是相机相对身体正前方的水平角度，正面是 0，侧面是 ±90°，背面是 180°。
  * 这样转到侧面时标注排在人体旁边，不会盖在人体上。
  */
-fun placeMark(label: MarkLabel, azimuth: Float): MarkPlacement {
+fun placeMark(label: MarkLabel, azimuth: Float, labelOffset: Float = 0f): MarkPlacement {
     // 相机的右方：正面看是 +x，从侧面看是 ∓z
     val rightX = cos(azimuth)
     val rightZ = -sin(azimuth)
@@ -294,7 +294,7 @@ fun placeMark(label: MarkLabel, azimuth: Float): MarkPlacement {
     return MarkPlacement(
         start = point(-label.halfWidth),
         end = point(label.halfWidth),
-        text = point(label.halfWidth + TEXT_OFFSET),
+        text = point(label.halfWidth + TEXT_OFFSET + labelOffset),
     )
 }
 
@@ -303,9 +303,15 @@ private const val TEXT_OFFSET = 0.32f
 
 /** 标注文字始终朝向相机，从侧面看也不会变成一条线；摆放位置见 [placeMark]。 */
 @Composable
-private fun SceneScope.MarkNodes(labels: List<MarkLabel>, mark: MaterialInstance, azimuth: Float, cameraPosition: () -> Position) {
+internal fun SceneScope.MarkNodes(
+    labels: List<MarkLabel>,
+    mark: MaterialInstance,
+    azimuth: Float,
+    labelOffset: Float = 0f,
+    cameraPosition: () -> Position,
+) {
     labels.forEach { label ->
-        val placement = placeMark(label, azimuth)
+        val placement = placeMark(label, azimuth, labelOffset)
         LineNode(start = placement.start, end = placement.end, materialInstance = mark)
         TextNode(
             text = label.text,

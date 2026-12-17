@@ -109,11 +109,11 @@ internal fun draftPalette(clothArgb: Long): DraftPalette {
 internal fun PatternCard(
     pattern: FlowPattern,
     measurements: BodyMeasurements?,
-    context: CardContext,
-    showWays: Boolean,
+    context: CardContext? = null,
+    showWays: Boolean = false,
 ) {
     val spec = pattern.spec
-    val sex = context.profile.sex.takeIf { it != Sex.UNSPECIFIED } ?: Sex.MALE
+    val sex = context?.profile?.sex?.takeIf { it != Sex.UNSPECIFIED } ?: Sex.MALE
     val built = remember(pattern, measurements, sex) {
         // 模型给的制版数据不合常理时画不出来，卡片上就不放展开图
         measurements?.let { body ->
@@ -142,7 +142,7 @@ internal fun PatternCard(
             }
         }
         // 定款式的入口只出现在制版阶段的最后一条回复上；版型是后端给的时款式改不了，不给入口
-        if (showWays && pattern.artifacts == null) {
+        if (showWays && context != null && pattern.artifacts == null) {
             Spacer(Modifier.height(12.dp))
             PatternWays(onPickImage = context.onPickImage, onSketch = context.onSketch)
         }
@@ -169,9 +169,9 @@ internal fun PatternCard(
         }
         if (pattern.sizeSpec.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
-            SpecGrid(pattern, onTune = tunable(pattern, context))
+            SpecGrid(pattern, onTune = context?.let { tunable(pattern, it) })
         }
-        DesignAdjustments(pattern, onTune = tunable(pattern, context))
+        DesignAdjustments(pattern, onTune = context?.let { tunable(pattern, it) })
         if (pattern.notes.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             pattern.notes.forEach { note ->
@@ -274,7 +274,7 @@ internal fun tunable(pattern: FlowPattern, context: CardContext): ((WheelNumber)
 /** 成品规格表：两列排开的「名称 数值」。[onTune] 给了时每一行都能点开滚轮调，数值后面带一个小箭头。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SpecGrid(pattern: FlowPattern, onTune: ((WheelNumber) -> Unit)? = null) {
+internal fun SpecGrid(pattern: FlowPattern, onTune: ((WheelNumber) -> Unit)? = null) {
     FlowRow(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(20.dp),

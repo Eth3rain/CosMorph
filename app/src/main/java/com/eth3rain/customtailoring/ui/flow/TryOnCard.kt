@@ -160,12 +160,12 @@ private fun TryOnSide.image(artifacts: FlowArtifacts): String? = if (this == Try
 
 /** 后端渲染的试穿图：正面、背面各一张，可以放大。图是样例那一份，不随量体数据变化。 */
 @Composable
-private fun TryOnRenders(pattern: FlowPattern, artifacts: FlowArtifacts) {
+internal fun TryOnRenders(pattern: FlowPattern, artifacts: FlowArtifacts, title: String = "试穿效果") {
     var side by remember { mutableStateOf(TryOnSide.FRONT) }
     var zoomed by remember { mutableStateOf(false) }
 
     DataCard(padding = 8.dp) {
-        Text("试穿效果", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp))
+        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp))
         Spacer(Modifier.height(8.dp))
         Box(
             Modifier
@@ -199,7 +199,7 @@ private fun TryOnRenders(pattern: FlowPattern, artifacts: FlowArtifacts) {
     }
 
     if (zoomed) {
-        RenderDialog(artifacts, side, onPick = { side = it }, onDismiss = { zoomed = false })
+        RenderDialog(title, artifacts, side, onPick = { side = it }, onDismiss = { zoomed = false })
     }
 }
 
@@ -228,7 +228,7 @@ private fun RenderImage(model: String?, modifier: Modifier = Modifier) {
 
 /** 全屏看渲染图：双指缩放、拖动，双击在放大和还原之间切换，正面和背面可以切换。 */
 @Composable
-private fun RenderDialog(artifacts: FlowArtifacts, side: TryOnSide, onPick: (TryOnSide) -> Unit, onDismiss: () -> Unit) {
+private fun RenderDialog(title: String, artifacts: FlowArtifacts, side: TryOnSide, onPick: (TryOnSide) -> Unit, onDismiss: () -> Unit) {
     var zoom by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
 
@@ -250,7 +250,7 @@ private fun RenderDialog(artifacts: FlowArtifacts, side: TryOnSide, onPick: (Try
                     .systemBarsPadding(),
             ) {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("试穿效果", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, contentDescription = "关闭") }
                 }
                 Box(
