@@ -273,7 +273,7 @@ private fun ProfileBadge(profile: FlowProfile) {
 }
 
 @Composable
-private fun ProfileStat(label: String, value: String) {
+internal fun ProfileStat(label: String, value: String) {
     Column {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(2.dp))

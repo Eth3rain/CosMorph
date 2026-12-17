@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -135,6 +136,7 @@ fun PlusMenu(
     onDismiss: () -> Unit,
     onPick: (PlusModule) -> Unit,
     onDemo: () -> Unit,
+    onDemoChat: () -> Unit,
 ) {
     // 两处都用全名调用，免得外面套着 Column / Row 时被解析成它们专用的重载
     androidx.compose.animation.AnimatedVisibility(
@@ -172,11 +174,19 @@ fun PlusMenu(
                             bottom = barBottomInset() + BAR_HEIGHT + PILL_ABOVE_BAR,
                         ),
                 ) {
-                    FilledTonalButton(
-                        onClick = onDemo,
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                    ) {
-                        Text("固定演示　量体 → 制衣 → 试穿")
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        FilledTonalButton(
+                            onClick = onDemoChat,
+                            modifier = Modifier.weight(1.6f).height(52.dp),
+                        ) {
+                            Text("固定演示 · 对话", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onDemo,
+                            modifier = Modifier.weight(1f).height(52.dp),
+                        ) {
+                            Text("分步预览", maxLines = 1)
+                        }
                     }
                     Spacer(Modifier.height(PILL_GAP))
                     PlusPill(

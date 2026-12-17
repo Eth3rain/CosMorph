@@ -158,6 +158,10 @@ fun MainScreen() {
                     )
                 }
 
+                composable(Routes.FIXED_CHAT) {
+                    Page { FlowScreen(recordId = null, onBack = ::back) }
+                }
+
                 composable(Routes.FIXED_DEMO) {
                     Page { FixedDemoScreen(onExit = ::back) }
                 }
@@ -529,6 +533,10 @@ private fun MainTabsScreen(
             visible = menuOpen,
             onDismiss = { menuOpen = false },
             onPick = { pick(it.flow) },
+            onDemoChat = {
+                menuOpen = false
+                onOpenDetail(Routes.FIXED_CHAT)
+            },
             onDemo = {
                 menuOpen = false
                 onOpenDetail(Routes.FIXED_DEMO)

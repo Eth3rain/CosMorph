@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +25,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Draw
@@ -45,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +68,7 @@ import com.eth3rain.customtailoring.domain.FlowProfile
 import com.eth3rain.customtailoring.domain.FlowRole
 import com.eth3rain.customtailoring.domain.FlowStage
 import com.eth3rain.customtailoring.export.ExportFormat
+import com.eth3rain.customtailoring.flow.FixedDemo
 import com.eth3rain.customtailoring.ui.ModelIdentitySheet
 import com.eth3rain.customtailoring.ui.ModelIdentityViewModel
 import com.eth3rain.customtailoring.ui.appViewModel
@@ -105,12 +109,13 @@ import com.eth3rain.customtailoring.util.WheelNumber
  */
 @Composable
 fun FlowScreen(
-    recordId: String,
+    recordId: String?,
     onBack: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onSketch: () -> Unit,
-    onOpenFlow: (String) -> Unit,
+    onOpenSettings: () -> Unit = {},
+    onSketch: () -> Unit = {},
+    onOpenFlow: (String) -> Unit = {},
 ) {
+    val demoChat = recordId == null
     val vm: FlowViewModel = appViewModel(key = "flow/$recordId") { FlowViewModel(it, recordId) }
     val state by vm.state.collectAsStateWithLifecycle()
     // 大模型的头像和名字（设置里的「模型头像与名字」）
@@ -155,14 +160,18 @@ fun FlowScreen(
         ) {
             // 记录读完之前不写标题：它是模块名，读错了再改会闪一下
             ChatHeader(
-                title = if (state.loaded) state.module?.label ?: "量体制版" else "",
+                title = when {
+                    demoChat -> "固定演示"
+                    state.loaded -> state.module?.label ?: "量体制版"
+                    else -> ""
+                },
                 avatarPath = identity.modelAvatar,
                 onBack = onBack,
                 onOpenIdentity = { showIdentity = true },
                 // 阶段条只列这个模块的环节；拆开之前的整段对话列全部
                 below = {
                     if (state.loaded && !state.missing) {
-                        StageCapsule(stage = state.stage, stages = state.module?.stages ?: FlowStage.entries)
+                        StageCapsule(stage = state.stage, stages = state.module?.stages ?: FlowStage.entries, demoChat = demoChat)
                     }
                 },
             )
@@ -190,7 +199,7 @@ fun FlowScreen(
                             actionLabel = state.unavailableAction?.let(::actionLabel),
                             onAction = { fixAction(state.unavailableAction, onOpenSettings) },
                         )
-                    } else if (state.gatewayKind != null) {
+                    } else if (!demoChat && state.gatewayKind != null) {
                         Row(
                             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -211,6 +220,7 @@ fun FlowScreen(
 
                     Conversation(
                         state = state,
+                        demo = vm.fixedDemo,
                         modelName = identity.modelName,
                         modelAvatar = identity.modelAvatar,
                         modifier = Modifier.weight(1f),
@@ -222,6 +232,11 @@ fun FlowScreen(
                         onTune = { tuning = it },
                         onExport = { format -> exporters[format]?.invoke() },
                     )
+
+                    if (demoChat) {
+                        DemoChatActions(state, vm::send, vm::startDemo, onBack)
+                        return@Column
+                    }
 
                     // 量体、制版一出来就做完了：输入栏上面给出接着做的按钮（都是去试穿）。试穿要说「下一步」才到保存，由模型带着走
                     val finished = remember(state.module, state.measurements, state.pattern) {
@@ -381,6 +396,7 @@ private fun rememberExporter(format: ExportFormat, onCreated: (Uri, String) -> U
 @Composable
 private fun Conversation(
     state: FlowUiState,
+    demo: FixedDemo?,
     modelName: String,
     modelAvatar: String?,
     modifier: Modifier = Modifier,
@@ -396,7 +412,18 @@ private fun Conversation(
     val listState = rememberLazyListState()
     // 进入页面时滚到最后一条；之后每多一条消息也滚到最后一条，看得到模型的回复
     LaunchedEffect(state.messages.size, state.busy) {
-        if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.lastIndex)
+        val last = state.messages.lastIndex
+        if (last < 0) return@LaunchedEffect
+        listState.animateScrollToItem(last)
+        // 文本换行时跟随最后一个气泡。用户翻到旧消息后不抢回滚动位置。
+        if (demo != null && state.busy) {
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.takeIf { it.index == last }?.size }
+                .collect { height ->
+                    if (height != null && !listState.isScrollInProgress && listState.canScrollForward) {
+                        listState.scrollToItem(last)
+                    }
+                }
+        }
     }
 
     // 快捷回复只显示在最后一条模型回复下面
@@ -469,7 +496,8 @@ private fun Conversation(
                 showName = firstOfRun,
                 userAvatar = state.userProfile.avatarPath,
                 userName = state.userProfile.displayName,
-                withSuggestions = !state.busy && message.id == lastReply,
+                demo = demo,
+                withSuggestions = demo == null && !state.busy && message.id == lastReply,
                 // 完整显示的卡片上是当前最新的数据
                 profileModule = state.profile.takeIf { message.id == lastProfile && message.role == FlowRole.ASSISTANT },
                 measureModule = state.measurements.takeIf { message.id == lastMeasurements },
@@ -488,6 +516,7 @@ private fun Conversation(
 @Composable
 private fun MessageItem(
     message: FlowMessage,
+    demo: FixedDemo?,
     modelName: String,
     modelAvatar: String?,
     /** 模型连着说的几句里，是不是第一句（名字只写在它上面）。 */
@@ -555,6 +584,11 @@ private fun MessageItem(
                 }
             }
             val card = message.card
+            if (demo != null) {
+                // 演示卡片跟随原回复，追问或进入下一阶段后仍可往上翻看。
+                if (!message.streaming && !message.error && card != null) DemoReplyCard(demo, card)
+                return@Column
+            }
             // 卡里的格式列表不算内容：保存卡只挂在保存环节的最后一条回复上（[save]）
             val hasCard = card != null && (card.profile != null || card.measurements != null || (patternCard && card.pattern != null))
             val hasActions = patternActions && patternModule == null
@@ -598,7 +632,7 @@ private fun MessageItem(
  * 走到的那一环是粉紫渐变；走过的前面带一个勾；还没到的字淡一些。
  */
 @Composable
-private fun StageCapsule(stage: FlowStage, stages: List<FlowStage>, modifier: Modifier = Modifier) {
+private fun StageCapsule(stage: FlowStage, stages: List<FlowStage>, demoChat: Boolean, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     // 亮色主题的渐变浅，轨道用半透明的白；暗色主题的渐变深，换成半透明的黑
     val dark = scheme.background.luminance() < 0.5f
@@ -635,7 +669,11 @@ private fun StageCapsule(stage: FlowStage, stages: List<FlowStage>, modifier: Mo
                     Spacer(Modifier.width(3.dp))
                 }
                 Text(
-                    item.label,
+                    when {
+                        demoChat && item == FlowStage.PATTERN -> "制衣"
+                        demoChat && item == FlowStage.DONE -> "完成"
+                        else -> item.label
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
                     color = when {
@@ -648,4 +686,46 @@ private fun StageCapsule(stage: FlowStage, stages: List<FlowStage>, modifier: Mo
             }
         }
     }
+}
+
+/** 长卡片下的快捷回复可能在屏幕外，演示时始终放在输入栏上方。 */
+@Composable
+private fun DemoChatActions(
+    state: FlowUiState,
+    send: (String) -> Unit,
+    restart: () -> Unit,
+    exit: () -> Unit,
+) {
+    if (state.stage == FlowStage.DONE) {
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButton(onClick = restart, modifier = Modifier.weight(1f)) { Text("再来一次") }
+            BrandButton("退出演示", onClick = exit, modifier = Modifier.weight(1f))
+        }
+        return
+    }
+    val field = rememberTextFieldState()
+    fun submit(text: String) {
+        if (state.busy || text.isBlank()) return
+        send(text)
+        field.edit { replace(0, length, "") }
+    }
+    val suggestions = state.messages.lastOrNull()?.suggestions.orEmpty()
+    if (!state.busy && suggestions.isNotEmpty()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            suggestions.forEach { suggestion -> ChatSuggestionChip(suggestion) { submit(suggestion) } }
+        }
+    }
+    ChatInputBar(
+        field = field,
+        onSend = { submit(field.text.toString()) },
+        enabled = !state.busy,
+        placeholder = if (state.busy) "正在回复…" else "输入问题，或说「下一步」",
+    )
 }

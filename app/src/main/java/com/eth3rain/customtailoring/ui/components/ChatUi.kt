@@ -234,6 +234,19 @@ fun ChatInputBar(
     LaunchedEffect(field) {
         snapshotFlow { field.text.toString() }.collect { if (it != current) onValueChange(it) }
     }
+    ChatInputBar(field, onSend, enabled, modifier, placeholder, leading)
+}
+
+/** 仅在发送时读取文字的页面可直接持有输入状态，避免重复同步编辑中的内容。 */
+@Composable
+internal fun ChatInputBar(
+    field: TextFieldState,
+    onSend: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    placeholder: String = "输入你的问题",
+    leading: @Composable RowScope.() -> Unit = {},
+) {
     val scheme = MaterialTheme.colorScheme
 
     Surface(modifier.fillMaxWidth(), color = scheme.surfaceContainerLow) {

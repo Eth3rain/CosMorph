@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eth3rain.customtailoring.data.local.BackendSampleStore
+import com.eth3rain.customtailoring.domain.FlowCard
 import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.flow.FixedDemo
 import com.eth3rain.customtailoring.render3d.SomaScene
@@ -89,31 +90,9 @@ internal fun FixedDemoScreen(onExit: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (step) {
-                    DemoStep.BODY -> {
-                        DemoModel(demo, fitting = false)
-                        DataCard {
-                            Text("Humanet 量体数据", style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(8.dp))
-                            MeasureId.entries.forEach { id ->
-                                val value = demo.measurement.body[id] ?: return@forEach
-                                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                                    Text(id.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                    Text("${Formats.plain(value)} ${id.unit}", style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                        }
-                    }
+                    DemoStep.BODY -> DemoBody(demo)
                     DemoStep.PATTERN -> DemoPattern(demo)
-                    DemoStep.FIT -> {
-                        DemoModel(demo, fitting = true)
-                        DataCard {
-                            Text("固定西装外套 · 成衣规格", style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(8.dp))
-                            SpecGrid(demo.suit)
-                            DesignAdjustments(demo.suit)
-                        }
-                    }
+                    DemoStep.FIT -> DemoFit(demo)
                 }
             }
         }
@@ -125,6 +104,55 @@ internal fun FixedDemoScreen(onExit: () -> Unit) {
                 if (step == DemoStep.FIT) onExit() else step = DemoStep.entries[step.ordinal + 1]
             }, modifier = Modifier.weight(1f))
         }
+    }
+}
+
+@Composable
+internal fun DemoReplyCard(demo: FixedDemo, card: FlowCard) {
+    when {
+        card.measurements != null -> DemoBody(demo)
+        card.pattern?.fromBackend == true -> DemoPattern(demo)
+        card.pattern != null -> DemoFit(demo)
+        card.profile != null -> DataCard {
+            Text("示例资料", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                ProfileStat("性别", card.profile.sex.label)
+                card.profile.heightCm?.let { ProfileStat("身高", "${Formats.plain(it)} cm") }
+                card.profile.weightKg?.let { ProfileStat("体重", "${Formats.plain(it)} kg") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DemoBody(demo: FixedDemo) {
+    DemoModel(demo, fitting = false)
+    DataCard {
+        Text("Humanet 量体数据", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        MeasureId.entries.forEach { id ->
+            val value = demo.measurement.body[id] ?: return@forEach
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                Text(id.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "${Formats.plain(value)} ${id.unit}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DemoFit(demo: FixedDemo) {
+    DemoModel(demo, fitting = true)
+    DataCard {
+        Text("固定西装外套 · 成衣规格", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        SpecGrid(demo.suit)
+        DesignAdjustments(demo.suit)
     }
 }
 

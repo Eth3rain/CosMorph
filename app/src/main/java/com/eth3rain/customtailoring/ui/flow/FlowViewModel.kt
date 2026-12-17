@@ -29,6 +29,7 @@ import com.eth3rain.customtailoring.export.ExportData
 import com.eth3rain.customtailoring.export.ExportFiles
 import com.eth3rain.customtailoring.export.ExportFormat
 import com.eth3rain.customtailoring.export.FlowExporter
+import com.eth3rain.customtailoring.flow.FixedDemoGateway
 import com.eth3rain.customtailoring.flow.TailoringRouter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -99,8 +100,12 @@ data class FlowUiState(
  */
 class FlowViewModel(
     private val container: AppContainer,
-    private val recordId: String,
+    /** 只有固定演示没有记录，整个会话留在内存中。 */
+    private val recordId: String?,
 ) : ViewModel() {
+
+    private val fixedChat = if (recordId == null) FixedDemoGateway { container.backendSample.demo() } else null
+    internal val fixedDemo get() = fixedChat?.demo
 
     private val _state = MutableStateFlow(FlowUiState())
     val state: StateFlow<FlowUiState> = _state.asStateFlow()
@@ -133,6 +138,10 @@ class FlowViewModel(
 
     private suspend fun load() {
         container.profile.ensureLoaded()
+        if (recordId == null) {
+            startDemo()
+            return
+        }
         val record = container.records.get(recordId)
         if (record == null) {
             _state.update { it.copy(loaded = true, missing = true) }
@@ -193,11 +202,18 @@ class FlowViewModel(
             return current.module?.opening(withGarment = current.pattern != null) ?: FlowRequest.OPENING
         }
 
+    internal fun startDemo() {
+        if (fixedChat == null || _state.value.busy) return
+        blocked = null
+        _state.value = FlowUiState(loaded = true, userProfile = container.profile.profile.value)
+        deliver(FlowMessage(nextId++, FlowRole.USER, FixedDemoGateway.OPENING))
+    }
+
     fun setInput(value: String) = _state.update { it.copy(input = value) }
 
     fun send(raw: String) {
         val text = raw.trim()
-        if (text.isEmpty() || _state.value.busy) return
+        if (text.isEmpty() || _state.value.busy || (fixedChat != null && _state.value.stage == FlowStage.DONE)) return
         val current = _state.value
         // 量体、制版已经做完，用户又说「下一步」：页面直接告诉他去哪，不问模型
         val notice = current.module?.noticeWhenDone(text, current.toFlowState())
@@ -217,6 +233,7 @@ class FlowViewModel(
      * 先把现在的结果存盘，开新记录时才拿得到。
      */
     fun goToNextModule() {
+        if (recordId == null) return
         val current = _state.value
         val next = current.module?.next ?: return
         if (current.busy || current.startingNext) return
@@ -299,6 +316,7 @@ class FlowViewModel(
 
     /** 把对话里确认的性别、身高、体重存进「我的 → 个人资料」，下次量体可以直接采用。 */
     fun saveProfile() {
+        if (recordId == null) return
         val flow = _state.value.profile
         if (!flow.confirmed) return
         viewModelScope.launch {
@@ -378,6 +396,11 @@ class FlowViewModel(
         // 带了图片的这一句先存盘：图片文件从此有记录引用着，这一轮中途中断也不会留下没人管的文件
         if (user.imagePaths.isNotEmpty()) viewModelScope.launch { persist(_state.value.toFlowState()) }
         job = viewModelScope.launch {
+            // 固定演示与设置里的后端选择隔离，即使配置了云端也不会发送用户输入。
+            if (fixedChat != null) {
+                stream(fixedChat, pending, user, source = null, usedDemo = false)
+                return@launch
+            }
             when (val resolved = container.tailoring.resolve()) {
                 is TailoringRouter.Resolved.Unavailable -> {
                     // 这一问一答都收不回来时，刚为它导入的图片也删掉
@@ -460,7 +483,8 @@ class FlowViewModel(
         val module = _state.value.module
         if (requested != null && requested != next.stage) {
             // 模块只做到自己的最后一个环节为止；没有模块的整段对话一直到保存
-            when (val verdict = FlowRules.check(next.stage, requested, next, user.text, limit = module?.end ?: FlowStage.DONE)) {
+            val intent = if (fixedChat != null && FixedDemoGateway.advances(next.stage, user.text)) "下一步" else user.text
+            when (val verdict = FlowRules.check(next.stage, requested, next, intent, limit = module?.end ?: FlowStage.DONE)) {
                 is FlowRules.Advance.Allowed -> next = next.copy(stage = verdict.stage)
                 is FlowRules.Advance.Blocked -> {
                     notice = verdict.userReason
@@ -512,6 +536,7 @@ class FlowViewModel(
 
     /** 对话状态存进记录；量体和制版的结果同时写进记录原有的字段，详情页照常能看。 */
     private suspend fun persist(flow: FlowState) {
+        if (recordId == null) return
         val record = container.records.get(recordId) ?: return
         container.records.save(
             record.copy(
