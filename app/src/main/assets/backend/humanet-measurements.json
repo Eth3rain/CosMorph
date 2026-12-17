@@ -1,0 +1,18 @@
+{
+  "height_cm": 178.0,
+  "weight_kg": 63.0,
+  "body_type": "male",
+  "model_version": "humanet-calvis-mesh-v1",
+  "measurements_cm": {
+    "arm_length": 52.38,
+    "chest_circumference": 98.82,
+    "hip_circumference": 97.75,
+    "leg_length": 107.72,
+    "neck_circumference": 40.27,
+    "shoulder_width": 35.85,
+    "thigh_circumference": 45.37,
+    "upper_arm_circumference": 27.79,
+    "waist_circumference": 91.33
+  },
+  "mesh_format": "glb"
+}

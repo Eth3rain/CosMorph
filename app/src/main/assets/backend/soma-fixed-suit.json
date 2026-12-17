@@ -1,0 +1,59 @@
+{
+    "spec": {
+        "source": "TEXT",
+        "category": "JACKET",
+        "style": "CASUAL",
+        "fabric": "COTTON",
+        "fit": "REGULAR",
+        "colorArgb": 4293041012,
+        "description": "固定西装外套预览",
+        "referencePhotoPaths": []
+    },
+    "sizeSpec": [
+        {
+            "name": "衣长",
+            "valueCm": 78.5
+        },
+        {
+            "name": "胸围",
+            "valueCm": 109.0
+        },
+        {
+            "name": "肩宽",
+            "valueCm": 37.0
+        },
+        {
+            "name": "领围",
+            "valueCm": 42.5
+        },
+        {
+            "name": "中腰",
+            "valueCm": 97.5
+        },
+        {
+            "name": "下摆",
+            "valueCm": 113.0
+        },
+        {
+            "name": "袖长",
+            "valueCm": 49.5
+        },
+        {
+            "name": "袖口",
+            "valueCm": 26.0
+        }
+    ],
+    "suggestedSize": "",
+    "notes": [
+        "成衣规格由前端规则按 B001 的 Humanet 结果计算一次后固定，仅用于 SOMA 试穿预览。"
+    ],
+    "design": {
+        "lengthCm": null,
+        "sleeveLengthCm": null,
+        "collarCm": null,
+        "hemCm": null,
+        "easeCm": 8.0,
+        "sleeveType": "LONG",
+        "collarType": "TURNDOWN"
+    }
+}
