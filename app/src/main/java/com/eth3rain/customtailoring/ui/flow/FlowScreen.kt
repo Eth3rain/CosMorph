@@ -92,6 +92,7 @@ import com.eth3rain.customtailoring.ui.components.WheelSheet
 import com.eth3rain.customtailoring.ui.components.actionLabel
 import com.eth3rain.customtailoring.ui.components.fixAction
 import com.eth3rain.customtailoring.ui.community.PageInk
+import com.eth3rain.customtailoring.ui.navigation.Routes
 import com.eth3rain.customtailoring.ui.theme.brandBrush
 import com.eth3rain.customtailoring.ui.theme.onBrandColor
 import com.eth3rain.customtailoring.util.WheelNumber
@@ -105,7 +106,7 @@ import com.eth3rain.customtailoring.util.WheelNumber
  * 中间是对话，底部可以发文字、发图片。要进入下一环节，用户自己说「下一步」，或者点模型给的快捷回复。
  * 回复下面的数据卡在 [FlowCards] 里；制版数据卡和展开图在 [PatternCard]。
  * [onSketch] 打开勾勒页：用户自己画个大概，再由大模型按图和文字来制版。
- * [onOpenFlow] 打开另一条记录的对话：点「去试穿」时，下一段对话是新的一条记录。
+ * [onOpenRoute] 打开另一个页面：点「去试穿」时，先去上传试穿的衣服照片，传好后再开新的试穿对话。
  */
 @Composable
 fun FlowScreen(
@@ -113,7 +114,7 @@ fun FlowScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit = {},
     onSketch: () -> Unit = {},
-    onOpenFlow: (String) -> Unit = {},
+    onOpenRoute: (String) -> Unit = {},
 ) {
     val demoChat = recordId == null
     val vm: FlowViewModel = appViewModel(key = "flow/$recordId") { FlowViewModel(it, recordId) }
@@ -126,7 +127,9 @@ fun FlowScreen(
     var tuning by remember { mutableStateOf<WheelNumber?>(null) }
 
     LaunchedEffect(vm) {
-        vm.opened.collect { onOpenFlow(it) }
+        vm.nextModule.collect { next ->
+            onOpenRoute(Routes.garmentPhotos(next, sourceId = recordId, keepGarment = true))
+        }
     }
 
     var pendingCapture by remember { mutableStateOf<PhotoStore.CaptureTarget?>(null) }

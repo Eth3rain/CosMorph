@@ -135,6 +135,7 @@ fun List<TailoringRecord>.sourcesFor(module: FlowModule): List<TailoringRecord> 
  *
  * [keepGarment] 只对试穿有意义：从制版接着去试穿时为真，把做好的版型一起带过去，一进来就穿着这件衣服。
  * 选体型进来时为假，衣服在试穿的对话里定。制版总是从体型重新定款式，不带旧版型。
+ * [garmentPhotos] 是开始前用户传的衣服照片，进对话后作为第一条消息的参考图发给模型。
  */
 fun TailoringRecord.startModule(
     module: FlowModule,
@@ -142,6 +143,7 @@ fun TailoringRecord.startModule(
     now: Long,
     userProfile: UserProfile,
     keepGarment: Boolean = false,
+    garmentPhotos: List<String> = emptyList(),
 ): TailoringRecord? {
     require(module != FlowModule.MEASURE) { "量体总是从选照片开始，不从别的记录开" }
     val measurements = body()
@@ -172,5 +174,6 @@ fun TailoringRecord.startModule(
         ),
         // 体型是演示数据时，从这里做出来的版型和导出的文件也要标明
         demoData = demoData,
+        garmentPhotoPaths = garmentPhotos,
     )
 }

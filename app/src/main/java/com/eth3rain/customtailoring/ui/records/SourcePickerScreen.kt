@@ -75,6 +75,10 @@ class SourcePickerViewModel(
     private val _opened = Channel<String>(Channel.BUFFERED)
     val opened: Flow<String> = _opened.receiveAsFlow()
 
+    /** 衣服照片不在了（比如应用被系统回收过）：先去重新上传衣服照片。 */
+    private val _needPhotos = Channel<String>(Channel.BUFFERED)
+    val needPhotos: Flow<String> = _needPhotos.receiveAsFlow()
+
     init {
         viewModelScope.launch {
             container.records.ensureLoaded()
@@ -82,12 +86,22 @@ class SourcePickerViewModel(
         }
     }
 
-    /** 用这条记录开一段新对话，用的是它的体型。衣服在对话里定，不带这条记录里可能有的旧版型。 */
+    /** 用这条记录开一段新对话，用的是它的体型，并带上刚才传好的衣服照片。 */
     fun choose(sourceId: String) {
+        val photos = container.garmentDraft.peek(module.name)
+        if (photos.isEmpty()) {
+            viewModelScope.launch { _needPhotos.send(Routes.garmentPhotos(module)) }
+            return
+        }
         viewModelScope.launch {
             container.profile.ensureLoaded()
-            val started = container.records.startModule(module, sourceId, container.profile.current())
-            if (started != null) _opened.send(started.id) else _unavailable.value = true
+            val started = container.records.startModule(module, sourceId, container.profile.current(), garmentPhotos = photos)
+            if (started != null) {
+                container.garmentDraft.clear(module.name)
+                _opened.send(started.id)
+            } else {
+                _unavailable.value = true
+            }
         }
     }
 }
@@ -111,6 +125,9 @@ fun SourcePickerScreen(
 
     LaunchedEffect(vm) {
         vm.opened.collect { onOpenFlow(it) }
+    }
+    LaunchedEffect(vm) {
+        vm.needPhotos.collect { onOpen(it) }
     }
 
     // 量体不用选，路由里写量体时当成制版

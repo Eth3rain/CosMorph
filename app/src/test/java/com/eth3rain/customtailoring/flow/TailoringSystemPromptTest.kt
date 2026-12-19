@@ -60,7 +60,8 @@ class TailoringSystemPromptTest {
         assertTrue(patterning.contains("这次对话只做制版（PATTERN）"))
         assertTrue(patterning.contains("数据块里不要写 stage"))
         assertTrue(patterning.contains("不要改动 measurements"))
-        assertTrue(patterning.contains("先问他想做一件什么样的衣服"))
+        // 开始前已经传了衣服照片，直接照着图片分析
+        assertTrue(patterning.contains("直接照着图片分析衣物数据"))
 
         val trying = prompt(FlowModule.TRYON, stage = FlowStage.TRYON)
 
@@ -77,10 +78,10 @@ class TailoringSystemPromptTest {
         assertTrue(measuring.contains("点页面上的「去试穿」"))
         assertFalse(measuring.contains("去制版"))
 
-        // 试穿可以只拿着体型进来：没有 pattern 时先问想试穿什么，再给出制版数据；没有衣服不能进保存
+        // 试穿可以只拿着体型进来：没有 pattern 时照着开始前传的衣服照片给出制版数据；没有衣服不能进保存
         val trying = prompt(FlowModule.TRYON, stage = FlowStage.TRYON)
 
-        assertTrue(trying.contains("还没有 pattern 时（用户只拿着体型进来），先问他想试穿一件什么样的衣服"))
+        assertTrue(trying.contains("还没有 pattern 时（用户只拿着体型进来），直接照着第一条用户消息里的衣服照片分析衣物数据"))
         assertTrue(trying.contains("（消息里会说「这是我勾勒的款式」）"))
         assertTrue(trying.contains("还没有 pattern 时不要把 stage 写成 DONE"))
     }

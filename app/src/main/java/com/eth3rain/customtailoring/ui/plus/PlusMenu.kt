@@ -70,10 +70,10 @@ enum class PlusModule(val label: String, val flow: FlowModule, val pose: MascotP
     PATTERN("制版", FlowModule.PATTERN, MascotPose.PATTERN),
 }
 
-/** 这个模块从头开始时去的第一页：量体从拍照开始；制版、试穿都先选一个体型。 */
+/** 这个模块从头开始时去的第一页：量体从拍照开始；制版、试穿先上传要照着做的衣服照片。 */
 fun routeToStart(module: FlowModule): String = when (module) {
     FlowModule.MEASURE -> Routes.measure()
-    FlowModule.PATTERN, FlowModule.TRYON -> Routes.pick(module)
+    FlowModule.PATTERN, FlowModule.TRYON -> Routes.garmentPhotos(module)
 }
 
 /**
@@ -98,16 +98,13 @@ class PlusMenuViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * 开始这个模块的新对话。量体从拍照开始；制版、试穿能用的体型恰好一个时直接开出来用它，
-     * 有多个或者一个都没有时先进选择页。
+     * 开始这个模块的新对话。量体从拍照开始；制版、试穿先去上传衣服照片，
+     * 照片通过检查后再决定直接开对话还是先选一个体型。
      */
     fun start(module: FlowModule) {
         viewModelScope.launch {
             container.records.ensureLoaded()
-            container.profile.ensureLoaded()
-            val only = onlyCandidate(container.records.records.value, module)?.id
-            val started = only?.let { container.records.startModule(module, it, container.profile.current()) }
-            _opened.send(if (started != null) Routes.flow(started.id) else routeToStart(module))
+            _opened.send(routeToStart(module))
         }
     }
 }
@@ -245,7 +242,7 @@ fun ResumeDialog(
 ) {
     val restart = when (module) {
         FlowModule.MEASURE -> "重新开始会从拍照量体来一遍，"
-        FlowModule.PATTERN, FlowModule.TRYON -> "重新开始会重选一个体型，"
+        FlowModule.PATTERN, FlowModule.TRYON -> "重新开始会重新上传衣服照片、再选一个体型，"
     }
     AlertDialog(
         onDismissRequest = onCancel,

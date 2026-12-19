@@ -22,6 +22,8 @@ object Routes {
     const val FIXED_CHAT = "fixed-chat"
     const val FIXED_DEMO = "fixed-demo"
     const val MEASURE = "measure?recordId={recordId}"
+    /** 制版、试穿开始的第一步：上传衣服照片。sourceId 是从哪条记录接着去试穿（量体或制版），从头开始时为 null。 */
+    const val GARMENT = "garment/{module}?sourceId={sourceId}&keepGarment={keepGarment}"
     /** 制版、试穿开始之前：选一个体型 / 版型。module 是 [FlowModule] 的名字（PATTERN、TRYON）。 */
     const val PICK = "pick/{module}"
     const val FLOW = "flow/{recordId}"
@@ -46,15 +48,23 @@ object Routes {
     fun fromGuide(target: String): String? = when (target) {
         COMMUNITY, ME, RECORDS, SETTINGS -> target
         "measure" -> measure()
-        // 制版、试穿要先选一个体型、版型
-        "pattern" -> pick(FlowModule.PATTERN)
-        "tryon" -> pick(FlowModule.TRYON)
+        // 制版、试穿要先上传衣服照片，再选一个体型
+        "pattern" -> garmentPhotos(FlowModule.PATTERN)
+        "tryon" -> garmentPhotos(FlowModule.TRYON)
         "search" -> SEARCH
         else -> null
     }
 
     fun measure(recordId: String? = null): String =
         if (recordId == null) "measure" else "measure?recordId=$recordId"
+
+    fun garmentPhotos(module: FlowModule, sourceId: String? = null, keepGarment: Boolean = false): String {
+        val query = buildList {
+            if (sourceId != null) add("sourceId=${encodeSegment(sourceId)}")
+            if (keepGarment) add("keepGarment=true")
+        }
+        return "garment/${module.name}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+    }
 
     fun pick(module: FlowModule): String = "pick/${module.name}"
 

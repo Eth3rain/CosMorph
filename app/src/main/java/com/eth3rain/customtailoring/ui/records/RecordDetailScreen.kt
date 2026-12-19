@@ -79,7 +79,6 @@ class RecordDetailViewModel(
     private val recordId: String,
 ) : ViewModel() {
     private val repository = container.records
-    private val profile = container.profile
 
     private val loaded = MutableStateFlow(false)
 
@@ -106,15 +105,6 @@ class RecordDetailViewModel(
             onDone()
         }
     }
-
-    /** 用这条记录的体型和版型开一段试穿的对话，开出来后把新记录的编号交给 [onOpened]。 */
-    fun tryOn(onOpened: (String) -> Unit) {
-        viewModelScope.launch {
-            profile.ensureLoaded()
-            val started = repository.startModule(FlowModule.TRYON, recordId, profile.current(), keepGarment = true)
-            started?.let { onOpened(it.id) }
-        }
-    }
 }
 
 /** 用户是否填写过任何辅助信息。 */
@@ -127,6 +117,7 @@ fun RecordDetailScreen(
     onBack: () -> Unit,
     onMeasure: (String) -> Unit,
     onFlow: (String) -> Unit,
+    onTryOn: (String) -> Unit,
 ) {
     val vm: RecordDetailViewModel = appViewModel(key = recordId) { RecordDetailViewModel(it, recordId) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -178,7 +169,7 @@ fun RecordDetailScreen(
                 record = record,
                 onMeasure = { onMeasure(record.id) },
                 onFlow = { onFlow(record.id) },
-                onTryOn = { vm.tryOn(onFlow) },
+                onTryOn = { onTryOn(record.id) },
             )
         }
     }

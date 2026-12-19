@@ -110,9 +110,9 @@ class FlowViewModel(
     private val _state = MutableStateFlow(FlowUiState())
     val state: StateFlow<FlowUiState> = _state.asStateFlow()
 
-    /** 开出了下一段对话时发出它的记录编号，页面跳过去。 */
-    private val _opened = Channel<String>(Channel.BUFFERED)
-    val opened: Flow<String> = _opened.receiveAsFlow()
+    /** 做完点「去试穿」时发出下一个模块：页面先去上传衣服照片，传好并通过检查后再开下一段对话。 */
+    private val _nextModule = Channel<FlowModule>(Channel.BUFFERED)
+    val nextModule: Flow<FlowModule> = _nextModule.receiveAsFlow()
 
     private var photos: List<String> = emptyList()
 
@@ -172,7 +172,11 @@ class FlowViewModel(
                 sourceName = sourceName,
                 sourceGarment = sourceGarment,
             )
-            deliver(FlowMessage(nextId++, FlowRole.USER, opening))
+            // 制版、试穿开始前传的衣服照片跟着第一句话一起发出去，作为参照的参考图
+            deliver(
+                FlowMessage(nextId++, FlowRole.USER, opening, imagePaths = record.garmentPhotoPaths),
+                PatternSource.REFERENCE.takeIf { record.garmentPhotoPaths.isNotEmpty() },
+            )
         } else {
             nextId = saved.messages.maxOf { it.id } + 1
             // 上次没等到回复的那一句还能重试
@@ -228,9 +232,8 @@ class FlowViewModel(
     }
 
     /**
-     * 量体做完、制版做完点「去试穿」：用这条记录开出试穿的对话，开出来后页面跳过去。
-     * 从制版接着去的把做好的版型一起带过去，一进来就穿着这件衣服；量体做完去的还没有衣服，进去再定。
-     * 先把现在的结果存盘，开新记录时才拿得到。
+     * 量体做完、制版做完点「去试穿」：先把现在的结果存盘，再让页面先去上传衣服照片；
+     * 照片通过检查后会开出试穿的对话，从制版接着去的把做好的版型一起带过去。
      */
     fun goToNextModule() {
         if (recordId == null) return
@@ -240,15 +243,8 @@ class FlowViewModel(
         _state.update { it.copy(startingNext = true) }
         viewModelScope.launch {
             persist(current.toFlowState())
-            val started = container.records.startModule(next, recordId, container.profile.current(), keepGarment = true)
             _state.update { it.copy(startingNext = false) }
-            if (started != null) {
-                _opened.send(started.id)
-            } else {
-                _state.update {
-                    it.copy(messages = it.messages + FlowMessage(nextId++, FlowRole.NOTICE, "没能接着做：这条记录里没有量体数据。"))
-                }
-            }
+            _nextModule.send(next)
         }
     }
 

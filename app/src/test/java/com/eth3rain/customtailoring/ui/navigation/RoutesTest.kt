@@ -128,9 +128,21 @@ class RoutesTest {
 
     @Test
     fun `the guide can send the user to patterning and trying on`() {
-        // 两个都要先选一个体型、版型，所以去的是选择页
-        assertEquals(Routes.pick(FlowModule.PATTERN), Routes.fromGuide("pattern"))
-        assertEquals(Routes.pick(FlowModule.TRYON), Routes.fromGuide("tryon"))
+        // 两个都要先上传衣服照片，检查通过后再去选体型
+        assertEquals(Routes.garmentPhotos(FlowModule.PATTERN), Routes.fromGuide("pattern"))
+        assertEquals(Routes.garmentPhotos(FlowModule.TRYON), Routes.fromGuide("tryon"))
+    }
+
+    @Test
+    fun `garment photo route starts fresh or carries the record it continues from`() {
+        assertEquals("garment/PATTERN", Routes.garmentPhotos(FlowModule.PATTERN))
+        assertEquals("garment/TRYON", Routes.garmentPhotos(FlowModule.TRYON))
+        assertEquals("garment/TRYON?sourceId=r1", Routes.garmentPhotos(FlowModule.TRYON, sourceId = "r1"))
+        assertEquals(
+            "garment/TRYON?sourceId=r1&keepGarment=true",
+            Routes.garmentPhotos(FlowModule.TRYON, sourceId = "r1", keepGarment = true),
+        )
+        assertTrue(Routes.GARMENT.endsWith("?sourceId={sourceId}&keepGarment={keepGarment}"))
     }
 
     @Test
