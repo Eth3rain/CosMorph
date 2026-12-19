@@ -19,8 +19,8 @@ object Routes {
     /** 我的关注：已关注的社区作者。 */
     const val FOLLOWING = "following"
 
-    const val FIXED_CHAT = "fixed-chat"
-    const val FIXED_DEMO = "fixed-demo"
+    const val DEMO = "demo/{module}"
+    fun demo(module: FlowModule) = "demo/${module.name}"
     const val MEASURE = "measure?recordId={recordId}"
     /** 制版、试穿开始的第一步：上传衣服照片。sourceId 是从哪条记录接着去试穿（量体或制版），从头开始时为 null。 */
     const val GARMENT = "garment/{module}?sourceId={sourceId}&keepGarment={keepGarment}"

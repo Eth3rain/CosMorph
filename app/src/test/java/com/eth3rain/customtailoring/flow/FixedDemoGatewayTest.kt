@@ -5,6 +5,7 @@ import com.eth3rain.customtailoring.di.AppJson
 import com.eth3rain.customtailoring.domain.FlowBlock
 import com.eth3rain.customtailoring.domain.FlowEvent
 import com.eth3rain.customtailoring.domain.FlowMessage
+import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.domain.FlowRequest
 import com.eth3rain.customtailoring.domain.FlowRole
 import com.eth3rain.customtailoring.domain.FlowRules
@@ -18,7 +19,7 @@ import java.io.File
 
 class FixedDemoGatewayTest {
     private var loads = 0
-    private val gateway = FixedDemoGateway {
+    private fun session(module: FlowModule) = FixedDemoGateway(module) {
         loads++
         fun sample(name: String) = File("src/main/assets/backend/$name").readText()
         FixedDemo(
@@ -28,6 +29,7 @@ class FixedDemoGatewayTest {
         )
     }
 
+    private var gateway = session(FlowModule.MEASURE)
     private var state = FlowState()
 
     private suspend fun send(text: String): Pair<String, FlowBlock> {
@@ -46,60 +48,54 @@ class FixedDemoGatewayTest {
         return reply to block
     }
 
-    @Test
-    fun quickRepliesStreamThenAttachCardsWithOneBody() = runTest {
-        val start = send(FixedDemoGateway.OPENING).second
-        assertTrue(state.profile.complete)
-        assertFalse(state.profile.confirmed)
-        val measured = send(start.suggestions.first()).second
-        assertTrue(state.profile.confirmed)
-        assertEquals(FlowStage.MEASURE, state.stage)
-        assertSame(gateway.demo!!.measurement.body, measured.measurements)
-        val drafted = send(measured.suggestions.first()).second
-        assertEquals(FlowStage.PATTERN, state.stage)
-        assertEquals(6, drafted.pattern!!.artifacts!!.panels.size)
-        val fitted = send(drafted.suggestions.first()).second
-        assertEquals(FlowStage.TRYON, state.stage)
-        assertSame(gateway.demo!!.suit, fitted.pattern)
-        assertSame(measured.measurements, state.measurements)
-        assertTrue(send(fitted.suggestions.first()).second.suggestions.isEmpty())
-        assertEquals(FlowStage.DONE, state.stage)
+    private suspend fun assertEnded(block: FlowBlock, next: FlowModule?) {
+        assertTrue(block.suggestions.isEmpty())
+        assertTrue(gateway.finished(state))
+        assertEquals(next, gateway.nextModule)
+        for (text in listOf("下一步", "试穿一下", "帮我制作西装", "去制版", "继续")) {
+            val user = FlowMessage(2L, FlowRole.USER, text)
+            val events = gateway.chat(FlowRequest(state, emptyList(), emptyList(), user)).toList()
+            assertEquals(listOf(FlowEvent.Done), events)
+        }
         assertEquals(1, loads)
     }
 
     @Test
-    fun typedConfirmationAndAdvanceAreStageSpecific() = runTest {
-        send(FixedDemoGateway.OPENING)
-        send(" OK！")
+    fun measureStopsAtBodyAndOffersFitting() = runTest {
+        val opening = send(FixedDemoGateway.OPENING).second
+        assertFalse(gateway.finished(state))
+        for (text in listOf("先试穿", "去制版", "不确认", "下一步是什么？")) {
+            send(text)
+            assertEquals(FlowStage.INFO, state.stage)
+            assertNull(state.measurements)
+            assertNull(state.pattern)
+        }
+        val result = send(opening.suggestions.single()).second
         assertEquals(FlowStage.MEASURE, state.stage)
-        send("试穿一下")
-        assertEquals(FlowStage.MEASURE, state.stage)
-        send("帮我做一件西装")
-        assertEquals(FlowStage.PATTERN, state.stage)
-        send("我想试穿")
-        assertEquals(FlowStage.TRYON, state.stage)
-        send("下一步")
-        assertEquals(FlowStage.DONE, state.stage)
+        assertSame(gateway.demo!!.measurement.body, state.measurements)
+        assertNull(state.pattern)
+        assertEnded(result, FlowModule.TRYON)
     }
 
     @Test
-    fun questionsAndPrematureRequestsDoNotChangeTheDemo() = runTest {
-        send(FixedDemoGateway.OPENING)
-        send("直接去试穿")
-        assertEquals(FlowStage.INFO, state.stage)
-        send("下一步")
-        val measured = state
-        assertTrue(send("我的三围是多少？").first.contains("98.82"))
-        send("先不要下一步")
-        send("腰围改成 80")
-        assertEquals(measured, state)
-        send("制衣")
-        assertTrue(send("有哪些裁片？").first.contains("后片"))
-        assertEquals(FlowStage.PATTERN, state.stage)
-        send("去试穿")
-        val fitted = state
-        assertTrue(send("看看成衣规格").first.contains("78.5"))
-        assertEquals(fitted, state)
-        assertEquals(1, loads)
+    fun fittingStartsIndependentlyAndOffersPattern() = runTest {
+        gateway = session(FlowModule.TRYON)
+        state = FlowState(stage = FlowModule.TRYON.start)
+        assertFalse(gateway.finished(state))
+        val result = send(FixedDemoGateway.opening(FlowModule.TRYON)).second
+        assertSame(gateway.demo!!.measurement.body, state.measurements)
+        assertSame(gateway.demo!!.suit, result.pattern)
+        assertEnded(result, FlowModule.PATTERN)
+    }
+
+    @Test
+    fun patternStartsIndependentlyAndEndsDemo() = runTest {
+        gateway = session(FlowModule.PATTERN)
+        state = FlowState(stage = FlowModule.PATTERN.start)
+        assertFalse(gateway.finished(state))
+        val result = send(FixedDemoGateway.opening(FlowModule.PATTERN)).second
+        assertSame(gateway.demo!!.draft, result.pattern)
+        assertEquals(6, result.pattern!!.artifacts!!.panels.size)
+        assertEnded(result, null)
     }
 }
