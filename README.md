@@ -67,8 +67,8 @@
 从 GitHub 克隆 Android 客户端：
 
 ```powershell
-git clone https://github.com/Eth3rain/ai-custom-tailoring.git
-cd ai-custom-tailoring
+git clone https://github.com/Eth3rain/CosTailor.git
+cd CosTailor
 ```
 
 使用 Android Studio 打开仓库根目录，等待 Gradle 同步完成后运行 `app`。构建需要 JDK 17 或更高版本及 Android SDK 37.1，设备需运行 Android 8.0（API 26）或更高版本。
@@ -97,10 +97,3 @@ cd ai-custom-tailoring
 ## 问题反馈
 
 请在 [GitHub Issues](https://github.com/Eth3rain/ai-custom-tailoring/issues) 中说明应用版本、手机型号、Android 版本、复现步骤和实际结果。请注明是否开启「固定演示」，并从截图和日志中移除个人照片、身体尺寸及访问密钥。
-
-## 素材与授权
-
-三维人体相关素材请参阅 [SOMA 许可](app/src/main/assets/SOMA-LICENSE.txt)。
-
-> [!WARNING]
-> 公开仓库中包含 52 张第三方社区演示图。根据项目记录的[素材使用条款](DEVELOPMENT.md#演示插画的出处和约款)，三位作者均限制素材本身的再分发，其中 49 张仅限非商业使用。请勿单独转载这些图片。公开发布衍生版本前，请替换为可再分发的素材或取得相应授权。
