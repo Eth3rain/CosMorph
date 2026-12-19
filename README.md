@@ -8,7 +8,7 @@
 
 面向大学生 Cosplayer 的 Android 端 AI 服装定制助手
 
-[快速体验](#快速体验) · [效果展示](#效果展示) · [核心能力](#核心能力) · [本地构建](#本地构建) · [开发文档](DEVELOPMENT.md)
+[GitHub](https://github.com/Eth3rain/ai-custom-tailoring) · [快速体验](#快速体验) · [效果展示](#效果展示) · [核心能力](#核心能力) · [本地构建](#本地构建) · [开发文档](DEVELOPMENT.md)
 
 </div>
 
@@ -25,7 +25,9 @@
 
 ## 快速体验
 
-安装[调试版](#本地构建)后，点击底栏 **＋**，打开 **固定演示**，选择 **量体**。无需准备个人照片，也无需配置服务器。
+前往 [GitHub Releases](https://github.com/Eth3rain/ai-custom-tailoring/releases) 查看发布记录。如果对应版本附有 APK，可直接下载安装。没有安装包时，请按[本地构建](#本地构建)生成调试版。
+
+安装后，点击底栏 **＋**，打开 **固定演示**，选择 **量体**。无需准备个人照片，也无需配置服务器。
 
 1. **量体**　确认示例数据，查看身体尺寸和三维人体，点击「去试穿」。
 2. **试穿**　查看同一体型穿上示例服装的效果，点击「去制版」。
@@ -62,6 +64,13 @@
 
 ## 本地构建
 
+从 GitHub 克隆 Android 客户端：
+
+```powershell
+git clone https://github.com/Eth3rain/ai-custom-tailoring.git
+cd ai-custom-tailoring
+```
+
 使用 Android Studio 打开仓库根目录，等待 Gradle 同步完成后运行 `app`。构建需要 JDK 17 或更高版本及 Android SDK 37.1，设备需运行 Android 8.0（API 26）或更高版本。
 
 在 Windows PowerShell 中也可以直接构建：
@@ -85,6 +94,13 @@
 - [测试](DEVELOPMENT.md#测试) · 单元测试与模拟器验证
 - [已知限制](DEVELOPMENT.md#已知限制) · 演示边界、设备兼容性与待验证事项
 
+## 问题反馈
+
+请在 [GitHub Issues](https://github.com/Eth3rain/ai-custom-tailoring/issues) 中说明应用版本、手机型号、Android 版本、复现步骤和实际结果。请注明是否开启「固定演示」，并从截图和日志中移除个人照片、身体尺寸及访问密钥。
+
 ## 素材与授权
 
-三维人体相关素材请参阅 [SOMA 许可](app/src/main/assets/SOMA-LICENSE.txt)。社区演示插画另有使用限制，部分仅限非商业用途。请勿将受限插画原文件再分发或提交到公开仓库，详见[演示插画的出处和约款](DEVELOPMENT.md#演示插画的出处和约款)。
+三维人体相关素材请参阅 [SOMA 许可](app/src/main/assets/SOMA-LICENSE.txt)。
+
+> [!WARNING]
+> 公开仓库中包含 52 张第三方社区演示图。根据项目记录的[素材使用条款](DEVELOPMENT.md#演示插画的出处和约款)，三位作者均限制素材本身的再分发，其中 49 张仅限非商业使用。请勿单独转载这些图片。公开发布衍生版本前，请替换为可再分发的素材或取得相应授权。
