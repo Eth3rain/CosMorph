@@ -63,7 +63,6 @@ import com.eth3rain.customtailoring.ui.community.SearchScreen
 import com.eth3rain.customtailoring.ui.community.TopicScreen
 import com.eth3rain.customtailoring.ui.community.UserPageScreen
 import com.eth3rain.customtailoring.ui.appViewModel
-import com.eth3rain.customtailoring.ui.flow.FixedDemoScreen
 import com.eth3rain.customtailoring.ui.components.BarTab
 import com.eth3rain.customtailoring.ui.components.LocalSnackbarHostState
 import com.eth3rain.customtailoring.ui.components.PlusKey
@@ -158,12 +157,20 @@ fun MainScreen() {
                     )
                 }
 
-                composable(Routes.FIXED_CHAT) {
-                    Page { FlowScreen(recordId = null, onBack = ::back) }
-                }
-
-                composable(Routes.FIXED_DEMO) {
-                    Page { FixedDemoScreen(onExit = ::back) }
+                composable(Routes.DEMO) { entry ->
+                    val module = FlowModule.valueOf(requireNotNull(entry.arguments?.getString("module")))
+                    Page {
+                        FlowScreen(
+                            recordId = null,
+                            demoEntry = module,
+                            onBack = ::back,
+                            onDemoNext = { next ->
+                                if (navController.currentBackStackEntry == entry) {
+                                    navController.navigate(Routes.demo(next)) { popUpTo(Routes.MAIN) }
+                                }
+                            },
+                        )
+                    }
                 }
 
                 composable(
@@ -439,6 +446,7 @@ private fun MainTabsScreen(
     // 加号菜单：点了哪个入口、这个模块有没有没聊完的对话。有的话先问是接着聊还是重新开始
     val plusVm: PlusMenuViewModel = appViewModel { PlusMenuViewModel(it) }
     val records by plusVm.records.collectAsStateWithLifecycle()
+    var demoEnabled by rememberSaveable { mutableStateOf(false) }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     // 记下正在问的是哪个模块；用户选完或者取消后清掉
     var asking by rememberSaveable { mutableStateOf<FlowModule?>(null) }
@@ -455,6 +463,11 @@ private fun MainTabsScreen(
     }
 
     fun pick(module: FlowModule) {
+        if (demoEnabled) {
+            menuOpen = false
+            onOpenDetail(Routes.demo(module))
+            return
+        }
         if (unfinishedConversation(records, module) != null) asking = module else plusVm.start(module)
     }
 
@@ -533,14 +546,8 @@ private fun MainTabsScreen(
             visible = menuOpen,
             onDismiss = { menuOpen = false },
             onPick = { pick(it.flow) },
-            onDemoChat = {
-                menuOpen = false
-                onOpenDetail(Routes.FIXED_CHAT)
-            },
-            onDemo = {
-                menuOpen = false
-                onOpenDetail(Routes.FIXED_DEMO)
-            },
+            demoEnabled = demoEnabled,
+            onDemoChange = { demoEnabled = it },
         )
         if (askedModule != null && pending != null) {
             ResumeDialog(

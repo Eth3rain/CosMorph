@@ -110,13 +110,15 @@ import com.eth3rain.customtailoring.util.WheelNumber
 @Composable
 fun FlowScreen(
     recordId: String?,
+    demoEntry: FlowModule = FlowModule.MEASURE,
+    onDemoNext: (FlowModule) -> Unit = {},
     onBack: () -> Unit,
     onOpenSettings: () -> Unit = {},
     onSketch: () -> Unit = {},
     onOpenFlow: (String) -> Unit = {},
 ) {
     val demoChat = recordId == null
-    val vm: FlowViewModel = appViewModel(key = "flow/$recordId") { FlowViewModel(it, recordId) }
+    val vm: FlowViewModel = appViewModel(key = if (demoChat) "demo/${demoEntry.name}" else "flow/$recordId") { FlowViewModel(it, recordId, demoEntry) }
     val state by vm.state.collectAsStateWithLifecycle()
     // 大模型的头像和名字（设置里的「模型头像与名字」）
     val identityVm: ModelIdentityViewModel = appViewModel(key = "modelIdentity") { ModelIdentityViewModel(it) }
@@ -161,7 +163,7 @@ fun FlowScreen(
             // 记录读完之前不写标题：它是模块名，读错了再改会闪一下
             ChatHeader(
                 title = when {
-                    demoChat -> "固定演示"
+                    demoChat -> "${demoEntry.label}演示"
                     state.loaded -> state.module?.label ?: "量体制版"
                     else -> ""
                 },
@@ -171,7 +173,9 @@ fun FlowScreen(
                 // 阶段条只列这个模块的环节；拆开之前的整段对话列全部
                 below = {
                     if (state.loaded && !state.missing) {
-                        StageCapsule(stage = state.stage, stages = state.module?.stages ?: FlowStage.entries, demoChat = demoChat)
+                        val stages = if (demoChat) demoEntry.stages.filterNot { it == FlowStage.DONE }
+                            else state.module?.stages ?: FlowStage.entries
+                        StageCapsule(stage = state.stage, stages = stages, demoChat = demoChat)
                     }
                 },
             )
@@ -234,7 +238,13 @@ fun FlowScreen(
                     )
 
                     if (demoChat) {
-                        DemoChatActions(state, vm::send, vm::startDemo, onBack)
+                        val chat = requireNotNull(vm.fixedChat)
+                        val finished = chat.finished(state.toFlowState())
+                        val next = chat.nextModule
+                        if (finished && next != null) {
+                            FinishedBar(demoEntry, starting = false, demoNext = next) { onDemoNext(next) }
+                        }
+                        DemoChatActions(state, finished, next == null, vm::send, vm::startDemo, onBack)
                         return@Column
                     }
 
@@ -335,7 +345,7 @@ private fun AttachMenu(enabled: Boolean, showSketch: Boolean, onPick: () -> Unit
  * [starting] 是正在开出下一段对话。
  */
 @Composable
-private fun FinishedBar(module: FlowModule, starting: Boolean, onGo: () -> Unit) {
+private fun FinishedBar(module: FlowModule, starting: Boolean, demoNext: FlowModule? = null, onGo: () -> Unit) {
     val measuring = module == FlowModule.MEASURE
     Surface(
         modifier = Modifier
@@ -355,12 +365,14 @@ private fun FinishedBar(module: FlowModule, starting: Boolean, onGo: () -> Unit)
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (measuring) "量体完成，已存为体型" else "版型已保存",
+                    if (demoNext != null) "${module.label}完成，是否要${demoNext.label}？"
+                    else if (measuring) "量体完成，已存为体型" else "版型已保存",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    if (measuring) "以后制版和试穿都能反复用" else "制版数据在上方，可以导出",
+                    if (demoNext != null) "将在新对话中开始"
+                    else if (measuring) "以后制版和试穿都能反复用" else "制版数据在上方，可以导出",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -368,8 +380,7 @@ private fun FinishedBar(module: FlowModule, starting: Boolean, onGo: () -> Unit)
                 )
             }
             Spacer(Modifier.width(10.dp))
-            // 「去试穿」
-            BrandButton(text = module.next?.let { "去${it.label}" } ?: "", onClick = onGo, enabled = !starting, busy = starting)
+            BrandButton(text = (demoNext ?: module.next)?.let { "去${it.label}" } ?: "", onClick = onGo, enabled = !starting, busy = starting)
         }
     }
 }
@@ -670,7 +681,6 @@ private fun StageCapsule(stage: FlowStage, stages: List<FlowStage>, demoChat: Bo
                 }
                 Text(
                     when {
-                        demoChat && item == FlowStage.PATTERN -> "制衣"
                         demoChat && item == FlowStage.DONE -> "完成"
                         else -> item.label
                     },
@@ -692,11 +702,13 @@ private fun StageCapsule(stage: FlowStage, stages: List<FlowStage>, demoChat: Bo
 @Composable
 private fun DemoChatActions(
     state: FlowUiState,
+    finished: Boolean,
+    lastModule: Boolean,
     send: (String) -> Unit,
     restart: () -> Unit,
     exit: () -> Unit,
 ) {
-    if (state.stage == FlowStage.DONE) {
+    if (finished && lastModule) {
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -709,12 +721,12 @@ private fun DemoChatActions(
     }
     val field = rememberTextFieldState()
     fun submit(text: String) {
-        if (state.busy || text.isBlank()) return
+        if (finished || state.busy || text.isBlank()) return
         send(text)
         field.edit { replace(0, length, "") }
     }
     val suggestions = state.messages.lastOrNull()?.suggestions.orEmpty()
-    if (!state.busy && suggestions.isNotEmpty()) {
+    if (!finished && !state.busy && suggestions.isNotEmpty()) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -725,7 +737,11 @@ private fun DemoChatActions(
     ChatInputBar(
         field = field,
         onSend = { submit(field.text.toString()) },
-        enabled = !state.busy,
-        placeholder = if (state.busy) "正在回复…" else "输入问题，或说「下一步」",
+        enabled = !finished && !state.busy,
+        placeholder = when {
+            finished -> "本次对话已结束"
+            state.busy -> "正在回复…"
+            else -> "输入问题，或说「下一步」"
+        },
     )
 }

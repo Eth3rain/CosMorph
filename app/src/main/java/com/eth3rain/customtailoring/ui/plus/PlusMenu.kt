@@ -25,8 +25,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -135,8 +136,8 @@ fun PlusMenu(
     visible: Boolean,
     onDismiss: () -> Unit,
     onPick: (PlusModule) -> Unit,
-    onDemo: () -> Unit,
-    onDemoChat: () -> Unit,
+    demoEnabled: Boolean,
+    onDemoChange: (Boolean) -> Unit,
 ) {
     // 两处都用全名调用，免得外面套着 Column / Row 时被解析成它们专用的重载
     androidx.compose.animation.AnimatedVisibility(
@@ -174,26 +175,35 @@ fun PlusMenu(
                             bottom = barBottomInset() + BAR_HEIGHT + PILL_ABOVE_BAR,
                         ),
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        FilledTonalButton(
-                            onClick = onDemoChat,
-                            modifier = Modifier.weight(1.6f).height(52.dp),
-                        ) {
-                            Text("固定演示 · 对话", maxLines = 1)
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(MaterialTheme.shapes.large)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .toggleable(value = demoEnabled, role = Role.Switch, onValueChange = onDemoChange)
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("固定演示", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                if (demoEnabled) "使用固定样例对话，无需上传照片" else "开启后，三个板块均使用演示数据",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        OutlinedButton(
-                            onClick = onDemo,
-                            modifier = Modifier.weight(1f).height(52.dp),
-                        ) {
-                            Text("分步预览", maxLines = 1)
-                        }
+                        Switch(
+                            checked = demoEnabled,
+                            onCheckedChange = onDemoChange,
+                            modifier = Modifier.clearAndSetSemantics {},
+                        )
                     }
                     Spacer(Modifier.height(PILL_GAP))
                     PlusPill(
                         module = PlusModule.MEASURE,
                         colour = MaterialTheme.colorScheme.primary,
                         // 量体是主角：占满一行，带一句说明
-                        note = "上传全身照，AI 量出你的身体数据",
+                        note = if (demoEnabled) "确认示例资料，查看三维人体" else "上传全身照，AI 量出你的身体数据",
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { onPick(PlusModule.MEASURE) },
                     )

@@ -102,9 +102,10 @@ class FlowViewModel(
     private val container: AppContainer,
     /** 只有固定演示没有记录，整个会话留在内存中。 */
     private val recordId: String?,
+    private val demoEntry: FlowModule = FlowModule.MEASURE,
 ) : ViewModel() {
 
-    private val fixedChat = if (recordId == null) FixedDemoGateway { container.backendSample.demo() } else null
+    internal val fixedChat = if (recordId == null) FixedDemoGateway(demoEntry) { container.backendSample.demo() } else null
     internal val fixedDemo get() = fixedChat?.demo
 
     private val _state = MutableStateFlow(FlowUiState())
@@ -205,15 +206,15 @@ class FlowViewModel(
     internal fun startDemo() {
         if (fixedChat == null || _state.value.busy) return
         blocked = null
-        _state.value = FlowUiState(loaded = true, userProfile = container.profile.profile.value)
-        deliver(FlowMessage(nextId++, FlowRole.USER, FixedDemoGateway.OPENING))
+        _state.value = FlowUiState(loaded = true, stage = demoEntry.start, userProfile = container.profile.profile.value)
+        deliver(FlowMessage(nextId++, FlowRole.USER, FixedDemoGateway.opening(demoEntry)))
     }
 
     fun setInput(value: String) = _state.update { it.copy(input = value) }
 
     fun send(raw: String) {
         val text = raw.trim()
-        if (text.isEmpty() || _state.value.busy || (fixedChat != null && _state.value.stage == FlowStage.DONE)) return
+        if (text.isEmpty() || _state.value.busy || fixedChat?.finished(_state.value.toFlowState()) == true) return
         val current = _state.value
         // 量体、制版已经做完，用户又说「下一步」：页面直接告诉他去哪，不问模型
         val notice = current.module?.noticeWhenDone(text, current.toFlowState())
@@ -484,7 +485,7 @@ class FlowViewModel(
         if (requested != null && requested != next.stage) {
             // 模块只做到自己的最后一个环节为止；没有模块的整段对话一直到保存
             val intent = if (fixedChat != null && FixedDemoGateway.advances(next.stage, user.text)) "下一步" else user.text
-            when (val verdict = FlowRules.check(next.stage, requested, next, intent, limit = module?.end ?: FlowStage.DONE)) {
+            when (val verdict = FlowRules.check(next.stage, requested, next, intent, limit = fixedChat?.module?.end ?: module?.end ?: FlowStage.DONE)) {
                 is FlowRules.Advance.Allowed -> next = next.copy(stage = verdict.stage)
                 is FlowRules.Advance.Blocked -> {
                     notice = verdict.userReason

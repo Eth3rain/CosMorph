@@ -19,8 +19,8 @@ object Routes {
     /** 我的关注：已关注的社区作者。 */
     const val FOLLOWING = "following"
 
-    const val FIXED_CHAT = "fixed-chat"
-    const val FIXED_DEMO = "fixed-demo"
+    const val DEMO = "demo/{module}"
+    fun demo(module: FlowModule) = "demo/${module.name}"
     const val MEASURE = "measure?recordId={recordId}"
     /** 制版、试穿开始之前：选一个体型 / 版型。module 是 [FlowModule] 的名字（PATTERN、TRYON）。 */
     const val PICK = "pick/{module}"
