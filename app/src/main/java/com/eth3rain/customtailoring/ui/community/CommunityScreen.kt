@@ -73,6 +73,7 @@ import com.eth3rain.customtailoring.ui.appViewModel
 import com.eth3rain.customtailoring.ui.communityAccess
 import com.eth3rain.customtailoring.ui.components.Avatar
 import com.eth3rain.customtailoring.ui.components.EmptyState
+import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.ui.navigation.Routes
 import com.eth3rain.customtailoring.ui.theme.Motion
 import com.eth3rain.customtailoring.ui.theme.brandSurface
@@ -140,7 +141,8 @@ private data class FeedSnapshot(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun CommunityScreen(onOpen: (String) -> Unit) {
+fun CommunityScreen(onOpen: (String) -> Unit, onStartModule: (FlowModule) -> Unit) {
+    var shortcutsExpanded by rememberSaveable { mutableStateOf(true) }
     val vm: CommunityViewModel = appViewModel { CommunityViewModel(it) }
     val posts by vm.posts.collectAsStateWithLifecycle()
     val users by vm.users.collectAsStateWithLifecycle()
@@ -233,20 +235,25 @@ fun CommunityScreen(onOpen: (String) -> Unit) {
                         onOpen = { onOpen(Routes.post(it.id)) },
                         onOpenAuthor = { onOpen(Routes.user(it)) },
                         header = {
-                            // 探索和关注的最上面是「海报轮播 + 本地账户的提示」。这两样放在同一个整行条目里，这个条目从第一次排版起就在，没有内容时是空的。
+                            // 探索和关注共用一个整行条目，依次展示制衣入口、轮播和登录提示。
                             // 不能等有了海报再往列表前面插条目：瀑布流会把原来顶上那一条（排序药丸）留在原位，新插的条目被挤到屏幕上面看不见
                             // （演示内容升级后第一次打开就是这样：数据比界面晚到，海报要切一下板块才出来）。「分区」的板块直接从顶栏下面开始。
                             if (!feedSection.isZone) {
                                 item(key = "feed-top", span = StaggeredGridItemSpan.FullLine) {
-                                    FeedTop(
-                                        events = events,
-                                        now = now,
-                                        // 「分区」的面板开着的时候轮播被盖住了，让它停着不翻
-                                        scrolling = !zonesOpen,
-                                        // 本地账户只能浏览：探索的列表顶上常驻一条提示，点「去注册或登录」进入账户页
-                                        signedOut = feedSection == FeedCategory.RECOMMEND && !canInteract,
-                                        onOpen = onOpen,
-                                    )
+                                    Column {
+                                        TailoringShortcuts(
+                                            expanded = shortcutsExpanded,
+                                            onToggle = { shortcutsExpanded = !shortcutsExpanded },
+                                            onStart = onStartModule,
+                                        )
+                                        FeedTop(
+                                            events = events,
+                                            now = now,
+                                            scrolling = !zonesOpen,
+                                            signedOut = feedSection == FeedCategory.RECOMMEND && !canInteract,
+                                            onOpen = onOpen,
+                                        )
+                                    }
                                 }
                             }
                             if (!feedSection.following) {

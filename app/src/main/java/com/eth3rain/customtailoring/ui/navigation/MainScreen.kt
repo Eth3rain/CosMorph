@@ -595,7 +595,7 @@ private fun MainTabsScreen(
                 predictivePopExitTransition = { tabFadeOut() },
             ) {
                 composable(Routes.COMMUNITY) {
-                    CommunityScreen(onOpen = onOpenDetail)
+                    CommunityScreen(onOpen = onOpenDetail, onStartModule = ::pick)
                 }
                 composable(Routes.ME) {
                     MeScreen(onOpen = onOpenDetail)
