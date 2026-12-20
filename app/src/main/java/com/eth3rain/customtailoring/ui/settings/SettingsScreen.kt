@@ -58,7 +58,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.compose.ui.res.stringResource
 import com.eth3rain.customtailoring.BuildConfig
+import com.eth3rain.customtailoring.R
 import com.eth3rain.customtailoring.data.local.AppSettings
 import com.eth3rain.customtailoring.data.local.FlowBackend
 import com.eth3rain.customtailoring.data.local.ThemeMode
@@ -236,12 +238,12 @@ fun SettingsScreen(onBack: () -> Unit) {
             item { SettingsSection("关于") }
             item {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    Text("量体成衣 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
+                    Text("${stringResource(R.string.app_name)}（CosMorph）v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "隐私说明：量体和制版由云端大模型完成，照片和身体数据会发送到上面配置的量体服务；" +
                             "和向导对话时，内容会发送到你自己配置的向导服务器。" +
-                            "后端类型选「固定流程」时，量体制衣的对话不联网，照片和身体数据不会发送出去。",
+                            "后端类型选「固定流程」时，量体与制衣的对话不联网，照片和身体数据不会发送出去。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

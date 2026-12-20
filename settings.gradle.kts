@@ -32,5 +32,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ai-custom-tailoring"
+rootProject.name = "CosMorph"
 include(":app")

@@ -124,7 +124,7 @@ object ExportFiles {
                 else -> MARGIN
             }
 
-            canvas.drawText("AI 量体成衣 · 量体制版报告", MARGIN, y, title)
+            canvas.drawText("智形幻裁 · 量体制版报告", MARGIN, y, title)
             y += 20f
             val subtitle = listOfNotNull(
                 data.recordName,
@@ -231,7 +231,7 @@ object ExportFiles {
     private fun pageInfo(number: Int) = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, number).create()
 
     private fun footer(canvas: Canvas, number: Int, paint: Paint) {
-        canvas.drawText("第 $number 页 · 由 AI 量体成衣（Android）导出", PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 24f, paint)
+        canvas.drawText("第 $number 页 · 由 智形幻裁（Android）导出", PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 24f, paint)
     }
 
     private fun textPaint(size: Float, bold: Boolean = false, color: Int = INK, align: Paint.Align = Paint.Align.LEFT) = Paint(Paint.ANTI_ALIAS_FLAG).apply {

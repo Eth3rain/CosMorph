@@ -109,7 +109,7 @@ class AppContainer(app: Application) {
     /** 内置的后端样例，只给固定流程用。 */
     val backendSample = BackendSampleStore(app)
 
-    /** 量体制衣对话的选择入口：后端类型选了固定流程用内置的后端样例；否则填了量体服务地址就用它，再否则演示模式下用演示对话顶上。 */
+    /** 量体与制衣对话的选择入口：后端类型选了固定流程用内置的后端样例；否则填了量体服务地址就用它，再否则演示模式下用演示对话顶上。 */
     val tailoring = TailoringRouter(
         settings = settings,
         cloud = OpenAiTailoringGateway(http, json, settings),

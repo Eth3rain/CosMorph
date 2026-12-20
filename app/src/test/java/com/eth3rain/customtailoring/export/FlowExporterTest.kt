@@ -61,14 +61,14 @@ class FlowExporterTest {
     @Test
     fun `file names carry the record name without characters a file name cannot have`() {
         val name = FlowExporter.suggestedFileName(data(), ExportFormat.PDF)
-        assertTrue(name, Regex("量体成衣-衬衫_休闲_ 第一版-\\d{8}-\\d{4}\\.pdf").matches(name))
+        assertTrue(name, Regex("智形幻裁-衬衫_休闲_ 第一版-\\d{8}-\\d{4}\\.pdf").matches(name))
 
         val blank = FlowExporter.suggestedFileName(data(name = "  "), ExportFormat.JSON)
-        assertTrue(blank, Regex("量体成衣-记录-\\d{8}-\\d{4}\\.json").matches(blank))
+        assertTrue(blank, Regex("智形幻裁-记录-\\d{8}-\\d{4}\\.json").matches(blank))
 
         // 太长的名字截短，时间戳和扩展名照旧
         val long = FlowExporter.suggestedFileName(data(name = "x".repeat(80)), ExportFormat.CSV)
-        assertEquals("量体成衣-" + "x".repeat(40), long.replace(stamp, "").removeSuffix("csv"))
+        assertEquals("智形幻裁-" + "x".repeat(40), long.replace(stamp, "").removeSuffix("csv"))
     }
 
     @Test
@@ -129,7 +129,7 @@ class FlowExporterTest {
     fun `json has fixed field names and reads back`() {
         val root = Json.parseToJsonElement(FlowExporter.json(data())).jsonObject
 
-        assertEquals("AI 量体成衣", root["app"]!!.jsonPrimitive.content)
+        assertEquals("智形幻裁", root["app"]!!.jsonPrimitive.content)
         assertEquals("1", root["schema"]!!.jsonPrimitive.content)
         assertEquals("true", root["demo"]!!.jsonPrimitive.content)
         val record = root["record"]!!.jsonObject
@@ -171,7 +171,7 @@ class FlowExporterTest {
         // 带 BOM；除 BOM 外每个换行都是 CRLF，Excel 直接打开不乱码
         assertTrue(csv.startsWith("\uFEFF"))
         assertTrue(csv.substring(1).split("\r\n").none { it.contains('\n') || it.contains('\r') })
-        assertTrue(csv.contains("AI 量体成衣 导出（演示数据）\r\n"))
+        assertTrue(csv.contains("智形幻裁 导出（演示数据）\r\n"))
         assertTrue(csv.contains("记录,衬衫/休闲: 第一版\r\n"))
         assertTrue(csv.contains("量体数据\r\n项目,数值,单位,置信度\r\n身高,175,cm,\r\n"))
         assertTrue(csv.contains("成品规格\r\n项目,厘米\r\n衣长,76\r\n胸围,112\r\n"))

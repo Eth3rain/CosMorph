@@ -115,7 +115,7 @@ class OpenAiAgentGateway(
     private fun systemPrompt(context: AgentContext): String {
         val state = json.encodeToString(AgentContext.serializer(), context)
         return """
-            你是「量体成衣」Android 应用里的使用向导，帮用户学会使用这个应用，并在需要时带他们跳到对应的页面。
+            你是「智形幻裁」Android 应用里的使用向导，帮用户学会使用这个应用，并在需要时带他们跳到对应的页面。
             底部左边是「首页」，右边是「我的」，中间是一个加号：
             - 首页（community）：社区信息流，可以分享自己的制衣效果，看别人的作品，点赞、评论、关注；
               搜索页（search）可以按关键词找动态、话题和用户

@@ -68,11 +68,11 @@ object FlowExporter {
     /** 文件名里不能有的字符：\ / : * ? " < > | 和控制字符。 */
     private val unsafe = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]")
 
-    /** 建议的文件名：量体成衣-记录名-时间.扩展名。 */
+    /** 建议的文件名：智形幻裁-记录名-时间.扩展名。 */
     fun suggestedFileName(data: ExportData, format: ExportFormat): String {
         val name = data.recordName.replace(unsafe, "_").trim().take(40).ifBlank { "记录" }
         val stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm").format(Instant.ofEpochMilli(data.exportedAt).atZone(ZoneId.systemDefault()))
-        return "量体成衣-$name-$stamp.${format.extension}"
+        return "智形幻裁-$name-$stamp.${format.extension}"
     }
 
     /**
@@ -190,7 +190,7 @@ object FlowExporter {
         val spec = pattern.spec
         val design = pattern.design
         val root = buildJsonObject {
-            put("app", "AI 量体成衣")
+            put("app", "智形幻裁")
             put("schema", 1)
             put("demo", data.demo)
             // 固定流程：数据来自内置的后端样例
@@ -290,7 +290,7 @@ object FlowExporter {
     /** CSV：每一节先写标题，再一行一条。带 BOM、用 CRLF 换行，Excel 直接打开中文不乱码。 */
     fun csv(data: ExportData): String {
         val lines = mutableListOf(
-            "AI 量体成衣 导出" + dataMarker(data),
+            "智形幻裁 导出" + dataMarker(data),
             "记录,${csvField(data.recordName)}",
             "量体时间,${Formats.dateTime(data.createdAt)}",
             "导出时间,${Formats.dateTime(data.exportedAt)}",

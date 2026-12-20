@@ -1,14 +1,16 @@
 <div align="center">
 
-<img src="app/src/main/res/drawable-nodpi/ic_brand_tag.png" alt="量体成衣应用图标" width="96">
+<img src="app/src/main/res/drawable-nodpi/ic_brand_tag.png" alt="智形幻裁应用图标" width="96">
 
-# 量体成衣
+# 智形幻裁（CosMorph）
+
+**Android · v0.3.0**
 
 **Cosplay, Tailored to You // 让喜欢的角色，穿在自己身上也合身。**
 
 面向大学生 Cosplayer 的 Android 端 AI 服装定制助手
 
-[GitHub](https://github.com/Eth3rain/ai-custom-tailoring) · [快速体验](#快速体验) · [效果展示](#效果展示) · [核心能力](#核心能力) · [本地构建](#本地构建) · [开发文档](DEVELOPMENT.md)
+[GitHub](https://github.com/Eth3rain/CosMorph) · [快速体验](#快速体验) · [效果展示](#效果展示) · [核心能力](#核心能力) · [本地构建](#本地构建) · [开发文档](DEVELOPMENT.md)
 
 </div>
 
@@ -16,18 +18,20 @@
 
 准备出 Cos 时，你可能已经找到了理想的角色立绘，却很难判断那件长外套穿在自己身上会到哪里。按尺码表买，肩宽合适了，衣长未必合适。找人定制，又得把画里的比例说清楚。
 
-**量体成衣**希望让你在下单或裁布前，先在手机上看一看。把自己的体型和角色参考图放进同一段对话，用「衣摆到膝盖，袖口再宽一点」这样的日常表达描述需求，结合三维试穿和裁片预览，与制作者确认细节。下次换角色，还能沿用已保存的体型，少一次重复量体。
+**智形幻裁（CosMorph）** 是为 Cosplayer 设计的量体、试穿和制版工具。你可以在首页搜索框下方直接进入这三个模块，也可以点底栏「制衣」。首页快捷入口默认展开，可以随时收起。
+
+接入 Humanet 后，上传正面和侧面全身照即可获取身体尺寸，查看 SOMA 三维人体并复用云端量体记录。制版和试穿支持上传 1～4 张服装参考照，联网时会自动审核，并逐张标出未通过的原因。
 
 本项目为**全国大学生软件创新大赛**参赛作品，围绕「AI 融入日常——面向移动终端的系统级智能体验创新」主题，将手机拍摄、相册选图、触屏勾勒和三维预览串联起来。对话中的体型和款式可以直接带入下一步，减少在相册、尺寸记录和制版工具之间来回切换的操作。
 
 > [!NOTE]
-> 本仓库包含 Android 客户端。内置样例可离线体验完整交互。根据个人照片量体、按参考图生成新版型和个性化试穿需要接入配套模型服务。
+> 固定演示可以离线体验。真实量体和服装审核需要配套后端。当前 Humanet 模式使用固定西装展示制版和试穿效果，上传参考图不会改变样衣款式。
 
 ## 快速体验
 
-前往 [GitHub Releases](https://github.com/Eth3rain/ai-custom-tailoring/releases) 查看发布记录。如果对应版本附有 APK，可直接下载安装。没有安装包时，请按[本地构建](#本地构建)生成调试版。
+前往 [GitHub Releases](https://github.com/Eth3rain/CosMorph/releases) 查看发布记录。如果对应版本附有 APK，可直接下载安装。没有安装包时，请按[本地构建](#本地构建)生成调试版。
 
-安装后，点击底栏 **＋**，打开 **固定演示**，选择 **量体**。当前集成版每个板块开始前都要选图，无需配置服务器。
+安装后，点击底栏 **制衣**，打开 **固定演示**，选择 **量体**。每次进入新板块前都要选图，无需配置服务器。
 
 1. **量体**　选择全身照，确认示例数据，查看身体尺寸和三维人体，点击「去试穿」。
 2. **试穿**　选择衣服照片，查看同一体型穿上示例服装的效果，点击「去制版」。
@@ -67,8 +71,8 @@
 从 GitHub 克隆 Android 客户端：
 
 ```powershell
-git clone https://github.com/Eth3rain/CosTailor.git
-cd CosTailor
+git clone https://github.com/Eth3rain/CosMorph.git
+cd CosMorph
 ```
 
 使用 Android Studio 打开仓库根目录，等待 Gradle 同步完成后运行 `app`。构建需要 JDK 17 或更高版本及 Android SDK 37.1，设备需运行 Android 8.0（API 26）或更高版本。
@@ -96,4 +100,4 @@ cd CosTailor
 
 ## 问题反馈
 
-请在 [GitHub Issues](https://github.com/Eth3rain/ai-custom-tailoring/issues) 中说明应用版本、手机型号、Android 版本、复现步骤和实际结果。请注明是否开启「固定演示」，并从截图和日志中移除个人照片、身体尺寸及访问密钥。
+请在 [GitHub Issues](https://github.com/Eth3rain/CosMorph/issues) 中说明应用版本、手机型号、Android 版本、复现步骤和实际结果。请注明是否开启「固定演示」，并从截图和日志中移除个人照片、身体尺寸及访问密钥。

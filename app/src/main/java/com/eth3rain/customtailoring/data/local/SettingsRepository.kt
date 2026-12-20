@@ -26,7 +26,7 @@ enum class ThemeMode {
     DARK,
 }
 
-/** 量体制衣的对话由谁来回答：云端的大模型，还是内置的后端样例（固定流程，不联网）。 */
+/** 量体与制衣的对话由谁来回答：云端的大模型，还是内置的后端样例（固定流程，不联网）。 */
 @Serializable
 enum class FlowBackend(val label: String) {
     CHAT("大模型对话"),

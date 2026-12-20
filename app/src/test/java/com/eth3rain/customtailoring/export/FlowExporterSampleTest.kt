@@ -126,7 +126,7 @@ class FlowExporterSampleTest {
     fun `csv opens with the sample marker`() {
         val csv = FlowExporter.csv(data())
 
-        assertTrue(csv.startsWith("\uFEFFAI 量体成衣 导出（后端样例数据）\r\n"))
+        assertTrue(csv.startsWith("\uFEFF智形幻裁 导出（后端样例数据）\r\n"))
         assertTrue(csv.contains("版型裁片\r\n后片,宽 24 × 高 67 cm\r\n领片,宽 29 × 高 12 cm\r\n"))
         assertTrue(csv.contains("后端款式参数\r\nbutton_count,2\r\nlapel_style,notched\r\n"))
         assertFalse(csv.contains("成品规格"))

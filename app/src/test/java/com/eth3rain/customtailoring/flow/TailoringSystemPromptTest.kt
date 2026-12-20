@@ -40,7 +40,7 @@ class TailoringSystemPromptTest {
     fun `without a module the prompt describes the whole flow`() {
         val prompt = prompt(module = null)
 
-        assertTrue(prompt.startsWith("你是「量体成衣」应用里的量体制版助手"))
+        assertTrue(prompt.startsWith("你是「智形幻裁」应用里的量体制版助手"))
         assertTrue(prompt.contains("流程分五步：资料（INFO）→ 量体（MEASURE）→ 制版（PATTERN）→ 试穿（TRYON）→ 保存（DONE）。"))
         assertTrue(prompt.contains("4. suggestions 是 2 到 4 条快捷回复，可以有一条是「下一步」。"))
         // 结尾是当前状态；没有被拦下的原因时，后面只多一个换行

@@ -8,7 +8,7 @@ import com.eth3rain.customtailoring.domain.TailoringGateway
 import kotlinx.coroutines.flow.first
 
 /**
- * 量体制衣对话的选择入口，按顺序看三件事：
+ * 量体与制衣对话的选择入口，按顺序看三件事：
  * 后端类型选了固定流程就用内置的后端样例；否则填了量体服务地址就用它；再否则演示模式下用演示实现顶上。
  */
 class TailoringRouter(

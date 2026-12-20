@@ -14,7 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 
-/** 量体制衣的对话用哪个实现：固定流程最优先，然后是量体服务地址，最后才是演示模式。 */
+/** 量体与制衣的对话用哪个实现：固定流程最优先，然后是量体服务地址，最后才是演示模式。 */
 class TailoringRouterTest {
 
     private class Gateway(override val kind: EngineKind) : TailoringGateway {
