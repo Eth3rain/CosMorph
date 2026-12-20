@@ -10,6 +10,7 @@ import com.eth3rain.customtailoring.agent.OpenAiAgentGateway
 import com.eth3rain.customtailoring.data.local.AccountRepository
 import com.eth3rain.customtailoring.data.local.LocalCommunityRepository
 import com.eth3rain.customtailoring.data.local.BackendSampleStore
+import com.eth3rain.customtailoring.data.local.GarmentPhotoDraft
 import com.eth3rain.customtailoring.data.local.ModelAvatarStore
 import com.eth3rain.customtailoring.data.local.PhotoStore
 import com.eth3rain.customtailoring.data.local.ProfileRepository
@@ -53,6 +54,9 @@ class AppContainer(app: Application) {
 
 
     val photos = PhotoStore(app, File(app.filesDir, "photos"))
+
+    /** 传好、还没开成对话的衣服照片：从上传页去选体型页时暂存，开出对话时取走。 */
+    val garmentDraft = GarmentPhotoDraft()
 
     /** 个人资料。 */
     val profile = ProfileRepository(File(app.filesDir, "profile.json"), json)

@@ -85,6 +85,7 @@ class RecordRepository(
     /**
      * 从 [sourceId] 这条记录开出 [module] 的新对话，用的是它的体型。
      * [keepGarment] 为真时把它的版型一起带过去（从制版接着去试穿）。
+     * [garmentPhotos] 是开始前用户传的衣服照片。
      * 原来的记录已经删了，或者它里面没有要用的数据时，返回 null。
      */
     suspend fun startModule(
@@ -92,9 +93,10 @@ class RecordRepository(
         sourceId: String,
         userProfile: UserProfile,
         keepGarment: Boolean = false,
+        garmentPhotos: List<String> = emptyList(),
     ): TailoringRecord? {
         val source = get(sourceId) ?: return null
-        val started = source.startModule(module, UUID.randomUUID().toString(), System.currentTimeMillis(), userProfile, keepGarment)
+        val started = source.startModule(module, UUID.randomUUID().toString(), System.currentTimeMillis(), userProfile, keepGarment, garmentPhotos)
         return started?.let { save(it) }
     }
 
@@ -126,9 +128,9 @@ class RecordRepository(
         }
     }
 
-    /** 一条记录引用到的全部图片：量体照片，加上对话里发过的参考图和勾勒图（制版结果和消息里各记了一份）。 */
+    /** 一条记录引用到的全部图片：量体照片、开始前传的衣服照片，加上对话里发过的参考图和勾勒图（制版结果和消息里各记了一份）。 */
     private fun imagePaths(record: TailoringRecord): List<String> =
-        record.photoPaths + record.pattern?.spec?.referencePhotoPaths.orEmpty() +
+        record.photoPaths + record.garmentPhotoPaths + record.pattern?.spec?.referencePhotoPaths.orEmpty() +
             record.flow?.messages.orEmpty().flatMap { it.imagePaths }
 
     private fun deletePrivateFile(path: String) {

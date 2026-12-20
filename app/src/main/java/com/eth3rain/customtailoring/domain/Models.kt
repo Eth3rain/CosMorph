@@ -62,6 +62,9 @@ enum class Sex(val label: String) {
 /** 一次量体最多用几张照片。 */
 const val MAX_MEASURE_PHOTOS = 6
 
+/** 制版、试穿开始前最多传几张衣服照片。和对话里的附件上限一致。 */
+const val MAX_GARMENT_PHOTOS = 4
+
 /** 用户填写的辅助信息，可选，用于提高量体精度。 */
 @Serializable
 data class MeasurementHints(
@@ -203,6 +206,8 @@ data class TailoringRecord(
     val reviewedForHumanet: Boolean = false,
     /** 对话里有演示实现给出的量体或制版数据（没接量体服务时应用自己演示了流程）。导出的文件里要标明，免得被当成真实的结果。 */
     val demoData: Boolean = false,
+    /** 制版、试穿开始前用户传的衣服照片。进对话时作为第一条消息的参考图带进去。 */
+    val garmentPhotoPaths: List<String> = emptyList(),
 ) {
     val hasMeasurements: Boolean get() = measurements?.isEmpty == false
     val hasPattern: Boolean get() = pattern != null

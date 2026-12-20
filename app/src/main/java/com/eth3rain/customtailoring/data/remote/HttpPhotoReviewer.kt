@@ -19,9 +19,11 @@ import java.io.IOException
  *
  *  POST {base}/v1/photos/review
  *      multipart：photos（一到多张 jpg，顺序和提交的一致）
+ *      衣服照片（制版、试穿开始前传的）另带一个 kind=garment 字段，表示这次检查的是衣服照；
+ *      没有 kind 时按量体照检查（用户本人的全身人体照）
  *      → {"results":[{"index":0,"accepted":true,"reason":null}, ...]}
  *
- * results 里每一项对应一张照片：index 是照片的序号（从 0 开始），accepted 是不是合格的全身人体照，
+ * results 里每一项对应一张照片：index 是照片的序号（从 0 开始），accepted 是不是合格的照片，
  * reason 是不通过的原因，写成给用户看的中文。没有返回结论的照片按不通过处理。
  * view 可选，取 front 或 side，用来把量体所用的正面照和侧面照放在对话附件的前两位。
  */
@@ -30,10 +32,15 @@ class HttpPhotoReviewer(
     private val baseUrl: suspend () -> String,
 ) : PhotoReviewer {
 
-    override suspend fun review(paths: List<String>): PhotoReview {
+    override suspend fun review(paths: List<String>): PhotoReview = request(paths, garment = false)
+
+    override suspend fun reviewGarment(paths: List<String>): PhotoReview = request(paths, garment = true)
+
+    private suspend fun request(paths: List<String>, garment: Boolean): PhotoReview {
         require(paths.isNotEmpty()) { "请至少提供一张照片" }
 
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+        if (garment) body.addFormDataPart("kind", "garment")
         paths.forEachIndexed { index, path ->
             body.addFormDataPart("photos", "photo_$index.jpg", ProgressRequestBody(File(path)) { })
         }

@@ -2,41 +2,50 @@ package com.eth3rain.customtailoring.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.eth3rain.customtailoring.ui.theme.Motion
 import com.eth3rain.customtailoring.ui.theme.pressScale
 import kotlin.math.PI
@@ -45,20 +54,21 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
- * 底部导航栏（首页｜＋｜我的）共用的东西：多高、底下给系统导航留多少、三个图标的画法、颜色，以及两边的标签页。
- * 样式参考 LOFTER 和 bilibili 的底栏：只有图标、没有字，三个图标一样大、排成一条线；涂鸦风的线条，没选中浅灰、选中近黑，
- * 选中时图标左上角后面探出一团淡色；整条比 Material3 默认的矮。加号菜单（`ui/plus/PlusMenu.kt`）里「×」和胶囊按钮的位置也按这里的数算。
+ * 底部导航栏（首页｜制衣｜我的）共用的东西：多高、底下给系统导航留多少、三个图标的画法、颜色，以及两边的标签页。
+ * 样式参考 LOFTER 和 bilibili 的底栏：三个图标一样大、排成一条线，图标下面各有一行小字；
+ * 两边是涂鸦风的线条，没选中浅灰、选中近黑，选中时图标左上角后面探出一团淡色；中间是粉紫渐变的「制衣」圆按钮。
+ * 整条比 Material3 默认的矮。加号菜单（`ui/plus/PlusMenu.kt`）里「×」和胶囊按钮的位置也按这里的数算。
  */
 
 /**
- * 底栏内容区有多高。量的是 bilibili 的底栏：连手势区在内 53dp（Material3 默认是 80dp 再加手势区）。
- * 底栏里只有图标、没有字，高度就是这个数。底下还要留出三键导航那一条按键，见 [barBottomInset]。
+ * 底栏内容区有多高。加文字后从 53dp 调到 62dp：图标 28dp、间隔 2dp、文字一行约 12dp，上下各留 10dp。
+ * 底下还要留出三键导航那一条按键，见 [barBottomInset]。
  */
-val BAR_HEIGHT = 53.dp
+val BAR_HEIGHT = 62.dp
 
 /**
- * 底栏三个图标（房子、加号、笑脸）的图标框，一样大；三个都放在各自那一格的正中，所以排在同一条线上。
- * 图标旁边没有字，全靠图标本身认，所以比常见的 24dp 大一圈：框里的墨迹都有 22dp 上下（线框的外沿约 22dp，房子约 22dp 见方）。
+ * 底栏三个图标的图标框，一样大；三个都放在各自那一格的正中，下面再跟一行文字。
+ * 图标比常见的 24dp 大一圈：框里的墨迹都有 22dp 上下（房子约 22dp 见方，中间圆按钮直径约 25dp）。
  */
 internal val BAR_ICON = 28.dp
 
@@ -71,9 +81,16 @@ private val IDLE_LIGHT = Color(0xFFB3B3B3)
 private val INK_DARK = Color(0xFFEDEDED)
 private val IDLE_DARK = Color(0xFF6F6A74)
 
-/** 底栏底下要给系统让出多少。手势导航时是 0，内容画到手势区里（bilibili、LOFTER 的底栏都一直铺到屏幕底）；三键导航时是那一条按键的高度。 */
+/**
+ * 底栏底下要给系统让出多少。手势导航时是底部手势条的高度（约 24dp），给图标下方的文字让出位置、不被手势条压住；
+ * 三键导航时是那一条按键的高度，取两者中较大的一个。底栏背景仍然一直铺到屏幕最底。
+ */
 @Composable
-fun barBottomInset(): Dp = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding()
+fun barBottomInset(): Dp {
+    val bars = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val tappable = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding()
+    return if (bars > tappable) bars else tappable
+}
 
 /** 选中时图标的颜色，也是加号的颜色：亮色主题里近黑，暗色主题里近白。 */
 internal fun tabInk(dark: Boolean): Color = if (dark) INK_DARK else INK_LIGHT
@@ -282,24 +299,32 @@ internal object TabIcons {
 }
 
 /**
- * 底栏中间的加号：外面一圈毛笔画的线框，里面一个加号，整个和两边的图标一样大（[BAR_ICON]）；颜色是选中那种（近黑，暗色主题里近白）。
+ * 底栏中间的「制衣」图标：粉紫渐变圆底 + 白色小裙子、剪刀和星光（见 [drawMakeIcon]），整体和两边的图标一样大（[BAR_ICON]）。
  * 按下的效果跟着 [pressed] 走（缩一点），点击本身由外面那一格处理。
  */
 @Composable
 fun PlusKey(pressed: InteractionSource, modifier: Modifier = Modifier) {
-    Icon(
-        imageVector = TabIcons.plus,
-        contentDescription = null,
-        tint = tabInk(isDarkBar()),
+    Canvas(
         modifier = modifier
             .size(BAR_ICON)
             .pressScale(pressed, Motion.BUTTON_PRESSED),
-    )
+    ) {
+        val unit = size.minDimension / 24f
+        withTransform({
+            translate(
+                left = (size.width - 24f * unit) / 2f,
+                top = (size.height - 24f * unit) / 2f,
+            )
+            scale(scaleX = unit, scaleY = unit, pivot = Offset.Zero)
+        }) {
+            drawMakeIcon()
+        }
+    }
 }
 
 /**
- * 底栏的一个标签：只有一个涂鸦风的线条图标（[icon]），旁边没有字。图标框是 [BAR_ICON]，放在这一格的正中，和加号排在同一条线上。
- * [label] 是这一格的名字，只给读屏软件读。没选中时线条是浅灰；选中后变成近黑（暗色主题里是近白），图标左上角后面还探出一团淡色的 [dot]。
+ * 底栏的一个标签：涂鸦风的线条图标（[icon]）下面跟一行小字（[label]）。图标框是 [BAR_ICON]，和中间的制衣按钮排在同一条线上。
+ * 没选中时图标和文字都是浅灰；选中后变成近黑（暗色主题里是近白），图标左上角后面还探出一团淡色的 [dot]。
  * 这一块至少 [BAR_HEIGHT] 那么高；外面那一行按最高的一项定高度，这一格再撑满它，所以 [modifier] 里可以写 `fillMaxHeight()`。
  * 按下时盖一层，用的是全 App 共用的那种按下效果。
  */
@@ -331,10 +356,23 @@ fun BarTab(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(BAR_ICON)) {
-            TabDot(selected = selected, colour = dot)
-            // 图标旁边没有字，读屏软件要靠这个名字知道这一格是什么
-            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.fillMaxSize())
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Box(Modifier.size(BAR_ICON)) {
+                TabDot(selected = selected, colour = dot)
+                // 图标下面已经有可见的文字，读屏软件会读那行文字，这里不再重复描述
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.fillMaxSize())
+            }
+            Text(
+                text = label,
+                color = tint,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                letterSpacing = 0.5.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            )
         }
     }
 }

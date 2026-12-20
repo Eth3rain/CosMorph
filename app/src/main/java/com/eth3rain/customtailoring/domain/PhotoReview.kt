@@ -54,11 +54,14 @@ data class PhotoReview(val verdicts: List<PhotoVerdict>) {
 class PhotoReviewException(message: String) : Exception(message)
 
 /**
- * 照片合规检查：判断照片是不是符合要求的全身人体照，而不是风景、半身、多人照之类的内容。
- * 它不是量体制版用的大模型，是单独的一个接口。
+ * 照片合规检查：量体照判断是不是符合要求的全身人体照，衣服照判断是不是合格的衣服照，
+ * 而不是风景、半身、多人照之类的内容。它不是量体制版用的大模型，是单独的一个接口。
  */
 interface PhotoReviewer {
 
-    /** 逐张检查，结论和 [paths] 一一对应。服务出错时抛 [PhotoReviewException]。 */
+    /** 逐张检查量体照（用户本人的全身照），结论和 [paths] 一一对应。服务出错时抛 [PhotoReviewException]。 */
     suspend fun review(paths: List<String>): PhotoReview
+
+    /** 逐张检查衣服照，结论和 [paths] 一一对应。默认沿用 [review] 的实现。 */
+    suspend fun reviewGarment(paths: List<String>): PhotoReview = review(paths)
 }

@@ -63,10 +63,10 @@ class PlusMenuTest {
     }
 
     @Test
-    fun `measuring starts from the camera and the others pick a source first`() {
+    fun `measuring starts from the camera and the others upload garment photos first`() {
         assertEquals(Routes.measure(), routeToStart(FlowModule.MEASURE))
-        assertEquals("pick/PATTERN", routeToStart(FlowModule.PATTERN))
-        assertEquals("pick/TRYON", routeToStart(FlowModule.TRYON))
+        assertEquals("garment/PATTERN", routeToStart(FlowModule.PATTERN))
+        assertEquals("garment/TRYON", routeToStart(FlowModule.TRYON))
     }
 
     @Test

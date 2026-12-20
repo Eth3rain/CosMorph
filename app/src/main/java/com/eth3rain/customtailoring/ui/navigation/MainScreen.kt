@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -27,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +45,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -63,8 +68,10 @@ import com.eth3rain.customtailoring.ui.community.SearchScreen
 import com.eth3rain.customtailoring.ui.community.TopicScreen
 import com.eth3rain.customtailoring.ui.community.UserPageScreen
 import com.eth3rain.customtailoring.ui.appViewModel
+import com.eth3rain.customtailoring.ui.flow.GarmentPhotoScreen
 import com.eth3rain.customtailoring.ui.components.BarTab
 import com.eth3rain.customtailoring.ui.components.LocalSnackbarHostState
+import com.eth3rain.customtailoring.ui.components.MakeLabelColor
 import com.eth3rain.customtailoring.ui.components.PlusKey
 import com.eth3rain.customtailoring.ui.components.TabIcons
 import com.eth3rain.customtailoring.ui.components.barBottomInset
@@ -104,7 +111,7 @@ private val topLevelDestinations = listOf(
  *
  * - 外层管详情页。标签页面在最底下，量体、记录、设置、使用向导等详情页在它上面整屏滑入滑出。
  *   这样进出详情页时，底部导航栏随标签页面一起移动，不会在原地伸缩挤压页面。
- * - 内层管两个标签页（首页、我的），之间只做淡入淡出。底部导航栏中间的加号不是标签页：点开是量体、试穿、制版的菜单（`ui/plus/PlusMenu.kt`）。
+ * - 内层管两个标签页（首页、我的），之间只做淡入淡出。底部导航栏中间的「制衣」不是标签页：点开是量体、试穿、制版的菜单（`ui/plus/PlusMenu.kt`）。
  *
  * 返回手势进行中时页面跟着手指滑动，松手后从当前位置继续滑完，两段用的是同一套过渡。
  */
@@ -234,12 +241,46 @@ fun MainScreen() {
                             onBack = ::back,
                             onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                             onSketch = { navController.navigate(Routes.sketch(entry.arguments?.getString("recordId").orEmpty())) },
-                            // 「去试穿」开出的是另一条记录的对话：用它换掉这一页，返回时直接回到标签页面
+                            // 「去试穿」先去上传试穿的衣服照片，传好并通过检查后再开出新对话
+                            onOpenRoute = navController::navigate,
+                        )
+                    }
+                }
+
+                composable(
+                    route = Routes.GARMENT,
+                    arguments = listOf(
+                        navArgument("module") {
+                            type = NavType.StringType
+                            defaultValue = FlowModule.PATTERN.name
+                        },
+                        navArgument("sourceId") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                        navArgument("keepGarment") {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        },
+                    ),
+                ) { entry ->
+                    Page {
+                        GarmentPhotoScreen(
+                            // 路由里写的是量体、或者认不出的名字时，当成制版
+                            module = Routes.pickModule(entry.arguments?.getString("module")) ?: FlowModule.PATTERN,
+                            sourceId = entry.arguments?.getString("sourceId"),
+                            keepGarment = entry.arguments?.getBoolean("keepGarment") ?: false,
+                            onBack = ::back,
+                            onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                            // 开出新对话：用它换掉这一页，返回时直接回到标签页面
                             onOpenFlow = { nextId ->
                                 navController.navigate(Routes.flow(nextId)) {
                                     popUpTo(Routes.MAIN)
                                 }
                             },
+                            // 没有体型或者有好几个：去选一个体型，选好后再开对话
+                            onOpenPick = { module -> navController.navigate(Routes.pick(module)) },
                         )
                     }
                 }
@@ -262,7 +303,7 @@ fun MainScreen() {
                                     popUpTo(Routes.MAIN)
                                 }
                             },
-                            // 一个都没有时的「去量体」
+                            // 一个都没有时的「去量体」，以及衣服照片不在了时回到上传页
                             onOpen = { route ->
                                 navController.navigate(route) {
                                     popUpTo(Routes.MAIN)
@@ -354,6 +395,12 @@ fun MainScreen() {
                             onBack = ::back,
                             onMeasure = { navController.navigate(Routes.measure(it)) },
                             onFlow = { navController.navigate(Routes.flow(it)) },
+                            // 去试穿也要先上传衣服照片
+                            onTryOn = { id ->
+                                navController.navigate(
+                                    Routes.garmentPhotos(FlowModule.TRYON, sourceId = id, keepGarment = true),
+                                )
+                            },
                         )
                     }
                 }
@@ -424,7 +471,7 @@ private fun Page(content: @Composable () -> Unit) {
 }
 
 /**
- * 底部的两个标签页（首页、我的），中间是加号和它的菜单，连同底部导航栏。
+ * 底部的两个标签页（首页、我的），中间是「制衣」圆按钮和它的菜单，连同底部导航栏。
  * 「使用向导」已收进「我的」页的入口里，不再放悬浮按钮。
  */
 @Composable
@@ -478,7 +525,7 @@ private fun MainTabsScreen(
             bottomBar = {
                 Column {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    // 不用 Material3 的 NavigationBar：它固定有 80dp 高，这里要的是 bilibili 底栏那样的 53dp
+                    // 不用 Material3 的 NavigationBar：它固定有 80dp 高，这里要的是 bilibili 底栏那样的 62dp（图标 + 文字）
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -487,10 +534,10 @@ private fun MainTabsScreen(
                             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
                             // 手势导航时底栏一直铺到屏幕底（bilibili、LOFTER 都这样），三键导航时让出那一条按键
                             .padding(bottom = barBottomInset())
-                            // 高度按最高的一项算（至少是 53dp）。定下了高度，里面每一格才能放心地撑满它，三个图标才落在同一条线上
+                            // 高度按最高的一项算（至少是 62dp）。定下了高度，里面每一格才能放心地撑满它，三个图标和文字才落在同一条线上
                             .height(IntrinsicSize.Min),
                     ) {
-                        // 底栏上只有图标、没有字：小房子、加号、笑脸各占三分之一，都在各自那一格的正中，所以一样大、等距
+                        // 底栏三格：小房子「首页」、中间的「制衣」圆按钮、笑脸「我的」各占三分之一；图标下面都有字，都在各自那一格的正中
                         topLevelDestinations.forEachIndexed { index, destination ->
                             if (index > 0) PlusSlot { menuOpen = true }
                             BarTab(
@@ -571,11 +618,12 @@ private fun MainTabsScreen(
 }
 
 /**
- * 底部导航栏中间那一格：点它打开加号菜单，里面是线框的加号。
+ * 底部导航栏中间那一格「制衣」：点它打开制作菜单（量体、试穿、制版）。
  *
  * 这里写 `fillMaxHeight()` 是安全的，前提是外面那一行用 `height(IntrinsicSize.Min)` 定了高度：
  * Scaffold 给底部栏的高度上限是整个屏幕那么高，如果那一行自己不定高度，撑满高度的子项会连白底的导航栏一起长到整屏，把页面全盖住
- * （2026-12-12 出过这个错）。现在那一行的高度等于最高的一项（至少是 53dp），这一格撑满它，加号由 `Box` 竖直居中。
+ * （2026-12-12 出过这个错）。现在那一行的高度等于最高的一项（至少是 62dp），这一格撑满它，图标和文字整体由 `Box` 竖直居中，
+ * 和两边标签页的图标、文字保持同一基线。
  */
 @Composable
 private fun RowScope.PlusSlot(onClick: () -> Unit) {
@@ -586,10 +634,23 @@ private fun RowScope.PlusSlot(onClick: () -> Unit) {
             .fillMaxHeight()
             .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
             // 读屏软件要知道这一格是干什么的
-            .semantics { contentDescription = "量体、试穿和制版" },
+            .semantics { contentDescription = "制衣入口：量体、试穿和制版" },
         contentAlignment = Alignment.Center,
     ) {
-        PlusKey(pressed = source)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            PlusKey(pressed = source)
+            Text(
+                text = "制衣",
+                color = MakeLabelColor,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                letterSpacing = 0.5.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
     }
 }
 
