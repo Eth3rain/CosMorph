@@ -326,9 +326,9 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew.bat assembleDe
 
 ### 2. 照片合规检查接口
 
-**衣服照（预留）**　制版、试穿每次新开模块都需重新导入 1～4 张照片。沿用已有版型也要重新选图，继续未完成对话则保留原图。当前 `AppContainer.garmentReviewer` 为空，导入成功即可继续。Humanet 仍使用固定西装，参考图不参与 SOMA 建模。
+**服装参考照**　制版和试穿每次新开模块都需重新选图。联网模式下，入口页和对话附件在相册导入或拍照完成后自动调用 `POST {base}/v1/garments/review`。沿用设置中的量体服务地址，multipart 同名字段 `photos`，1～4 张，每张最多 6 MiB。客户端使用 PhotoStore 导入后的 JPEG，审核与后续流程使用同一文件。无需 `kind` 或正侧面配对。
 
-后端支持衣服检测后，在 `AppContainer` 注入 `GarmentPhotoReviewer`。现有 `HttpPhotoReviewer.reviewGarment` 预留了下表的请求格式，另附 multipart 字段 `kind=garment`。启用前应确认后端能区分衣服和人体，衣服照按索引返回逐图结论，无需正侧面成对。服务未接入时不要向人体检测接口发送衣服照。
+响应格式见下表。服装结果必须按从 0 开始的 `index` 唯一覆盖所有照片，忽略 `view`。拒绝时按图显示 `reason`，删除被拒照片后可沿用其他照片的有效结论。审核未完成或异常时禁止提交，可重试。入口页通过后点「下一步」，对话附件通过后自动发送。文字、手绘、内置素材和离线固定演示不触发审核。Humanet 仍使用固定西装，审核不会改变 SOMA 建模。
 
 **人体照**　Humanet 模式需要登录，合格照片需同时含有 `view=front`、`view=side`，并带对应的 `index`。
 

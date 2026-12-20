@@ -58,6 +58,8 @@ data class FlowUiState(
     val messages: List<FlowMessage> = emptyList(),
     val input: String = "",
     val busy: Boolean = false,
+    // 尚未通过审核的附件不能写入对话或持久化。
+    val attachment: GarmentPhotoUiState? = null,
     /** 这次对话用的是云端的大模型，还是演示实现。 */
     val gatewayKind: EngineKind? = null,
     val usedDemo: Boolean = false,
@@ -218,7 +220,7 @@ class FlowViewModel(
 
     fun send(raw: String) {
         val text = raw.trim()
-        if (text.isEmpty() || _state.value.busy || fixedChat?.finished(_state.value.toFlowState()) == true) return
+        if (text.isEmpty() || _state.value.busy || _state.value.attachment != null || fixedChat?.finished(_state.value.toFlowState()) == true) return
         val current = _state.value
         // 量体、制版已经做完，用户又说「下一步」：页面直接告诉他去哪，不问模型
         if (current.measurements?.fromHumanet == true && current.followUp != null &&
@@ -243,7 +245,7 @@ class FlowViewModel(
         if (recordId == null) return
         val current = _state.value
         val next = current.followUp ?: return
-        if (current.busy || current.startingNext) return
+        if (current.busy || current.attachment != null || current.startingNext) return
         _state.update { it.copy(startingNext = true) }
         viewModelScope.launch {
             persist(current.toFlowState())
@@ -255,7 +257,7 @@ class FlowViewModel(
     /** 把上一句再发一遍。 */
     fun retry() {
         val again = lastUser ?: return
-        if (_state.value.busy) return
+        if (_state.value.busy || _state.value.attachment != null) return
         _state.update { it.copy(messages = it.messages.filterNot { message -> message.error }) }
         deliver(again.copy(id = nextId++))
     }
@@ -333,26 +335,83 @@ class FlowViewModel(
 
     fun discardCapture(target: PhotoStore.CaptureTarget) = container.photos.discardCapture(target)
 
-    /** 带着图片发一句；输入框里有文字就一起发。 */
     fun addFromUris(uris: List<Uri>) {
-        if (uris.isEmpty() || _state.value.busy) return
-        viewModelScope.launch {
-            val paths = uris.take(MAX_ATTACHMENTS).mapNotNull { container.photos.import(it) }
-            if (paths.isNotEmpty()) {
-                deliver(FlowMessage(nextId++, FlowRole.USER, _state.value.input.trim(), imagePaths = paths), PatternSource.REFERENCE)
+        if (uris.isEmpty() || !canAttach()) return
+        importReference { uris.take(MAX_ATTACHMENTS).mapNotNull { container.photos.import(it) } }
+    }
+
+    fun addFromCapture(target: PhotoStore.CaptureTarget) {
+        if (!canAttach()) return discardCapture(target)
+        importReference {
+            try {
+                listOfNotNull(container.photos.importFile(target.file.path))
+            } finally {
+                discardCapture(target)
             }
         }
     }
 
-    fun addFromCapture(target: PhotoStore.CaptureTarget) {
-        if (_state.value.busy) return
+    private fun canAttach() = with(_state.value) {
+        loaded && !busy && !startingNext && attachment == null && fixedChat == null
+    }
+
+    private fun importReference(load: suspend () -> List<String>) {
+        _state.update { it.copy(attachment = GarmentPhotoUiState(importing = true)) }
         viewModelScope.launch {
-            val imported = container.photos.importFile(target.file.path)
-            container.photos.discardCapture(target)
-            if (imported != null) {
-                deliver(FlowMessage(nextId++, FlowRole.USER, _state.value.input.trim(), imagePaths = listOf(imported)), PatternSource.REFERENCE)
+            val paths = load()
+            if (paths.isEmpty()) {
+                _state.update { it.copy(attachment = GarmentPhotoUiState(error = "无法读取照片，请重新选择")) }
+                return@launch
+            }
+            val current = _state.value
+            if (current.module == FlowModule.PATTERN || current.module == FlowModule.TRYON ||
+                current.stage == FlowStage.PATTERN || current.stage == FlowStage.TRYON
+            ) {
+                reviewAttachment(paths)
+            } else {
+                sendReference(paths)
             }
         }
+    }
+
+    private fun reviewAttachment(paths: List<String>) {
+        _state.update { it.copy(attachment = GarmentPhotoUiState(photoPaths = paths, reviewing = true)) }
+        viewModelScope.launch {
+            val result = checkGarments(paths, container.settings.settings.first(), container.garmentReviewer)
+            if (result.canProceed) sendReference(paths)
+            else _state.update { it.copy(attachment = result) }
+        }
+    }
+
+    private fun sendReference(paths: List<String>) {
+        _state.update { it.copy(attachment = null) }
+        deliver(FlowMessage(nextId++, FlowRole.USER, _state.value.input.trim(), imagePaths = paths), PatternSource.REFERENCE)
+    }
+
+    fun retryAttachment() {
+        val batch = _state.value.attachment ?: return
+        if (!batch.locked && batch.photoPaths.isNotEmpty() && batch.photoProblems.isEmpty()) {
+            if (batch.canProceed) sendReference(batch.photoPaths) else reviewAttachment(batch.photoPaths)
+        }
+    }
+
+    fun removeAttachment(path: String) {
+        val batch = _state.value.attachment ?: return
+        if (batch.locked || path !in batch.photoPaths) return
+        container.photos.delete(path)
+        val remaining = batch.withoutPhoto(path)
+        _state.update { it.copy(attachment = remaining.takeIf { it.photoPaths.isNotEmpty() }) }
+    }
+
+    fun dismissAttachment() {
+        val batch = _state.value.attachment ?: return
+        if (batch.locked) return
+        batch.photoPaths.forEach(container.photos::delete)
+        _state.update { it.copy(attachment = null) }
+    }
+
+    override fun onCleared() {
+        _state.value.attachment?.photoPaths?.forEach(container.photos::delete)
     }
 
     /**
@@ -364,7 +423,7 @@ class FlowViewModel(
             // 存盘不在半路被打断：存了一半又拿不到路径，会留下没人引用的文件
             val path = withContext(Dispatchers.IO + NonCancellable) { container.photos.savePng(bitmap, PhotoStore.SKETCH_PREFIX) }
             try {
-                _state.first { !it.busy }
+                _state.first { !it.busy && it.attachment == null }
             } catch (e: CancellationException) {
                 // 没等到模型回完就离开了对话页：这张图没人引用了
                 container.photos.delete(path)
@@ -381,7 +440,7 @@ class FlowViewModel(
      * 还是勾勒图（[PatternSource.SKETCH]），没有带图时为 null。
      */
     private fun deliver(user: FlowMessage, source: PatternSource? = null) {
-        if (_state.value.busy) return
+        if (_state.value.busy || _state.value.attachment != null) return
         lastUser = user
         val pending = FlowMessage(nextId++, FlowRole.ASSISTANT, streaming = true)
         _state.update {

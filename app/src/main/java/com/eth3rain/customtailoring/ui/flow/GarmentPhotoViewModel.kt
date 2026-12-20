@@ -3,16 +3,18 @@ package com.eth3rain.customtailoring.ui.flow
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.eth3rain.customtailoring.data.local.AppSettings
 import com.eth3rain.customtailoring.data.local.PhotoStore
 import com.eth3rain.customtailoring.di.AppContainer
 import com.eth3rain.customtailoring.domain.EngineAction
 import com.eth3rain.customtailoring.domain.FlowModule
+import com.eth3rain.customtailoring.domain.GarmentPhotoReviewer
 import com.eth3rain.customtailoring.domain.MAX_GARMENT_PHOTOS
 import com.eth3rain.customtailoring.domain.PhotoDeduper
 import com.eth3rain.customtailoring.domain.PhotoReviewException
-import com.eth3rain.customtailoring.domain.GarmentPhotoReviewer
 import com.eth3rain.customtailoring.ui.plus.onlyCandidate
 import com.eth3rain.customtailoring.util.FileHashes
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -20,11 +22,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 data class GarmentPhotoUiState(
     val photoPaths: List<String> = emptyList(),
@@ -42,8 +44,54 @@ data class GarmentPhotoUiState(
     /** 照片检查没能完成的原因，例如服务没有响应。 */
     val reviewError: String? = null,
     val reviewErrorAction: EngineAction? = null,
+    val approved: Boolean = false,
+    val starting: Boolean = false,
 ) {
-    val canProceed: Boolean get() = photoPaths.isNotEmpty() && !importing && !reviewing
+    val locked: Boolean get() = importing || reviewing || starting
+    val canProceed: Boolean get() = approved && photoPaths.isNotEmpty() && !locked &&
+        photoProblems.isEmpty() && reviewError == null
+
+    /** 只有拿到完整逐图结论后，才能沿用剩余照片的通过状态。 */
+    fun withoutPhoto(path: String): GarmentPhotoUiState {
+        if (locked || path !in photoPaths) return this
+        val remaining = photoPaths - path
+        if (remaining.isEmpty()) return GarmentPhotoUiState()
+        val problems = photoProblems - path
+        return copy(photoPaths = remaining, photoProblems = problems,
+            approved = (approved || photoProblems.isNotEmpty()) && reviewError == null && problems.isEmpty())
+    }
+}
+
+internal const val GARMENT_PROGRESS = "正在识别服装，请稍候"
+
+/** 入口页和对话附件共用同一审核规则。仅显式选择的固定演示保持离线。 */
+internal suspend fun checkGarments(
+    paths: List<String>,
+    settings: AppSettings,
+    reviewer: GarmentPhotoReviewer,
+): GarmentPhotoUiState {
+    val batch = GarmentPhotoUiState(photoPaths = paths)
+    if (paths.size !in 1..MAX_GARMENT_PHOTOS || paths.distinct().size != paths.size) {
+        return batch.copy(reviewError = "请选择 1 至 4 张不同的服装照片")
+    }
+    if (settings.fixedFlow && !settings.useHumanet) return batch.copy(approved = true)
+    if (!settings.cloudConfigured) return batch.copy(
+        reviewError = "请先填写量体服务地址，再重试服装审核",
+        reviewErrorAction = EngineAction.CONFIGURE_CLOUD,
+    )
+    return try {
+        val result = reviewer.reviewGarment(paths)
+        if (result.verdicts.map { it.path } != paths) return batch.copy(reviewError = "服装审核结果不完整，请重试")
+        batch.copy(approved = result.passed, photoProblems = result.failures.associate {
+            it.path to (it.reason ?: "服装照片未通过审核")
+        })
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: PhotoReviewException) {
+        batch.copy(reviewError = e.message ?: "服装审核失败，请重试")
+    } catch (e: Exception) {
+        batch.copy(reviewError = "无法完成服装审核，请检查服务地址和网络后重试")
+    }
 }
 
 /** 检查通过之后去哪儿：直接进对话，或者先去选一个体型。 */
@@ -55,7 +103,7 @@ sealed interface GarmentStart {
 
 /**
  * 制版、试穿的第一步：传要照着做的衣服照片（至少 1 张、最多 [MAX_GARMENT_PHOTOS] 张），
- * 点「下一步」按需检查照片后开对话：能从体型直接开始就直接开，否则先进选体型页。
+ * 导入时自动审核，点「下一步」开对话：能从体型直接开始就直接开，否则先进选体型页。
  * 从量体、制版接着去试穿时，带着来源记录进来，检查通过后用它开出试穿对话。
  */
 class GarmentPhotoViewModel(
@@ -88,7 +136,7 @@ class GarmentPhotoViewModel(
     fun discardCapture(target: PhotoStore.CaptureTarget) = container.photos.discardCapture(target)
 
     fun addFromUris(uris: List<Uri>) {
-        if (uris.isEmpty()) return
+        if (uris.isEmpty() || state.value.locked) return
         _state.update { it.copy(importing = true, error = null) }
         viewModelScope.launch {
             val imported = uris.mapNotNull { container.photos.import(it) }
@@ -97,6 +145,7 @@ class GarmentPhotoViewModel(
     }
 
     fun addFromCapture(target: PhotoStore.CaptureTarget) {
+        if (state.value.locked) return discardCapture(target)
         _state.update { it.copy(importing = true, error = null) }
         viewModelScope.launch {
             val imported = container.photos.importFile(target.file.path)
@@ -139,53 +188,43 @@ class GarmentPhotoViewModel(
         if (merged.size > photos.size) {
             _notices.send("最多用 $MAX_GARMENT_PHOTOS 张照片，多出的 ${merged.size - photos.size} 张没有加入")
         }
-        _state.update { it.copy(photoPaths = photos, importing = false) }
+        review(photos)
     }
 
     fun removePhoto(path: String) {
-        if (state.value.reviewing) return
-        _state.update { it.copy(photoPaths = it.photoPaths - path, photoProblems = it.photoProblems - path) }
+        val current = state.value
+        if (current.locked || path !in current.photoPaths) return
         container.photos.delete(path)
+        _state.value = current.withoutPhoto(path)
     }
 
-    /** 图片必传，检测服务接入后才执行远程检查。 */
-    fun next() {
-        val current = _state.value
-        if (demo || !current.canProceed) return
-        val photos = current.photoPaths
-        _state.value = current.copy(
-            reviewing = true,
-            photoProblems = emptyMap(),
-            reviewError = null,
-            reviewErrorAction = null,
-            error = null,
-        )
+    fun retryReview() {
+        val current = state.value
+        if (!current.locked && current.reviewError != null) review(current.photoPaths)
+    }
+
+    private fun review(photos: List<String>) {
+        _state.value = GarmentPhotoUiState(photoPaths = photos, reviewing = !demo, approved = demo)
+        if (demo) return
         viewModelScope.launch {
-            review(container.garmentReviewer, photos)
+            _state.value = checkGarments(photos, container.settings.settings.first(), container.garmentReviewer)
         }
     }
 
-    private suspend fun review(reviewer: GarmentPhotoReviewer?, photos: List<String>) {
-        try {
-            val result = reviewer?.reviewGarment(photos)
-            if (result == null || result.passed) {
-                start(photos)
-            } else {
-                _state.update {
-                    it.copy(
-                        reviewing = false,
-                        photoProblems = result.failures
-                            .mapNotNull { failure -> failure.reason?.let { reason -> failure.path to reason } }
-                            .toMap(),
-                    )
-                }
+    fun next() {
+        val current = state.value
+        if (demo || !current.canProceed) return
+        _state.value = current.copy(starting = true, error = null)
+        viewModelScope.launch {
+            try {
+                start(current.photoPaths)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(error = "无法开始，请重试") }
+            } finally {
+                _state.update { it.copy(starting = false) }
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: PhotoReviewException) {
-            _state.update { it.copy(reviewing = false, reviewError = e.message ?: "照片检查没有完成，请稍后重试") }
-        } catch (e: Exception) {
-            _state.update { it.copy(reviewing = false, reviewError = "照片检查没有完成：${e.message ?: "请稍后重试"}") }
         }
     }
 
@@ -200,7 +239,6 @@ class GarmentPhotoViewModel(
                 keepGarment = keepGarment,
                 garmentPhotos = photos,
             )
-            _state.update { it.copy(reviewing = false) }
             if (started != null) {
                 _step.send(GarmentStart.OpenFlow(started.id))
             } else {
@@ -213,7 +251,6 @@ class GarmentPhotoViewModel(
         val started = only?.let {
             container.records.startModule(module, it.id, container.profile.current(), garmentPhotos = photos)
         }
-        _state.update { it.copy(reviewing = false) }
         if (started != null) {
             _step.send(GarmentStart.OpenFlow(started.id))
         } else {

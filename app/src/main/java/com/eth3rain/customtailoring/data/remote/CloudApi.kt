@@ -20,12 +20,14 @@ class CloudApi(
     private val client: OkHttpClient,
     val json: Json,
 ) {
+    class HttpError(val status: Int, detail: String) : IOException("服务器返回 HTTP $status$detail")
+
     suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
         client.newCall(request).execute().use { response ->
             val text = response.body.string()
             if (!response.isSuccessful) {
                 val detail = text.take(120).let { if (it.isBlank()) "" else "：$it" }
-                throw IOException("服务器返回 HTTP ${response.code}$detail")
+                throw HttpError(response.code, detail)
             }
             text
         }

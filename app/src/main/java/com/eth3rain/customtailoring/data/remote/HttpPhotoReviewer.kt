@@ -1,6 +1,7 @@
 package com.eth3rain.customtailoring.data.remote
 
 import com.eth3rain.customtailoring.domain.GarmentPhotoReviewer
+import com.eth3rain.customtailoring.domain.MAX_GARMENT_PHOTOS
 import com.eth3rain.customtailoring.domain.PhotoReview
 import com.eth3rain.customtailoring.domain.PhotoReviewException
 import com.eth3rain.customtailoring.domain.PhotoReviewer
@@ -20,8 +21,7 @@ import java.io.IOException
  *
  *  POST {base}/v1/photos/review
  *      multipart：photos（一到多张 jpg，顺序和提交的一致）
- *      衣服照片（制版、试穿开始前传的）另带一个 kind=garment 字段，表示这次检查的是衣服照；
- *      没有 kind 时按量体照检查（用户本人的全身人体照）
+ *      服装参考图使用独立的 POST {base}/v1/garments/review。
  *      → {"results":[{"index":0,"accepted":true,"reason":null}, ...]}
  *
  * results 里每一项对应一张照片：index 是照片的序号（从 0 开始），accepted 是不是合格的照片，
@@ -41,24 +41,37 @@ class HttpPhotoReviewer(
         require(paths.isNotEmpty()) { "请至少提供一张照片" }
 
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
-        if (garment) body.addFormDataPart("kind", "garment")
+        if (garment && (paths.size > MAX_GARMENT_PHOTOS || paths.distinct().size != paths.size)) {
+            throw PhotoReviewException("请选择 1 至 4 张不同的服装照片")
+        }
         paths.forEachIndexed { index, path ->
+            if (garment && File(path).length() > 6L * 1024 * 1024) {
+                throw PhotoReviewException("第 ${index + 1} 张照片超过 6 MiB，请压缩后重试")
+            }
             body.addFormDataPart("photos", "photo_$index.jpg", ProgressRequestBody(File(path)) { })
         }
+        val endpoint = if (garment) "v1/garments/review" else "v1/photos/review"
         val text = try {
             api.execute(
                 Request.Builder()
-                    .url(Urls.join(Urls.apiBase(baseUrl()), "v1/photos/review"))
+                    .url(Urls.join(Urls.apiBase(baseUrl()), endpoint))
                     .post(body.build())
                     .build(),
             )
         } catch (e: IOException) {
+            if (garment) throw PhotoReviewException(when ((e as? CloudApi.HttpError)?.status) {
+                413 -> "服装照片过大，请压缩到每张 6 MiB 以内后重试"
+                422 -> "请检查照片数量（1 至 4 张）及上传字段 photos 后重试"
+                503 -> "服装审核服务暂不可用，请稍后重试"
+                else -> "服装审核失败，请检查网络和服务地址后重试"
+            })
             throw PhotoReviewException("照片检查失败：${e.message}")
         }
         return try {
-            parsePhotoReview(paths, text, api.json)
+            if (garment) parseGarmentReview(paths, text, api.json)
+            else parsePhotoReview(paths, text, api.json)
         } catch (e: SerializationException) {
-            throw PhotoReviewException("照片检查服务返回的内容无法识别")
+            throw PhotoReviewException(if (garment) "服装审核结果无法识别，请重试" else "照片检查服务返回的内容无法识别")
         }
     }
 }
@@ -87,4 +100,15 @@ internal fun parsePhotoReview(paths: List<String>, text: String, json: Json): Ph
         PhotoVerdict(path = path, accepted = item.accepted == true, reason = item.reason, view = view)
     }
     return PhotoReview.of(paths, verdicts)
+}
+
+/** 服装审核必须恰好覆盖每个原图索引，不能用返回顺序猜测，也不要求人体视角。 */
+internal fun parseGarmentReview(paths: List<String>, text: String, json: Json): PhotoReview {
+    val items = json.decodeFromString(CloudReviewResponse.serializer(), text).results
+    if (items.size != paths.size || items.map { it.index }.toSet() != paths.indices.toSet() ||
+        items.any { it.accepted == null }
+    ) throw PhotoReviewException("服装审核结果不完整或序号异常，请重试")
+    return PhotoReview(items.sortedBy { it.index }.mapIndexed { index, item ->
+        PhotoVerdict(paths[index], item.accepted == true, item.reason)
+    })
 }

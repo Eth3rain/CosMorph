@@ -55,9 +55,6 @@ class AppContainer(app: Application) {
 
     val photos = PhotoStore(app, File(app.filesDir, "photos"))
 
-    // 后端支持 kind=garment 后在这里注入 HttpPhotoReviewer。未接入时只要求成功导入图片。
-    val garmentReviewer: com.eth3rain.customtailoring.domain.GarmentPhotoReviewer? = null
-
     /** 从上传页去选体型页时暂存，开出对话时取走。 */
     val garmentDraft = GarmentPhotoDraft()
 
@@ -98,12 +95,14 @@ class AppContainer(app: Application) {
     val connectionTester = ConnectionTester(http)
 
     private val cloudApi = CloudApi(http, json)
+    private val httpPhotoReviewer = HttpPhotoReviewer(cloudApi) { settings.settings.first().cloudBaseUrl }
+    val garmentReviewer: com.eth3rain.customtailoring.domain.GarmentPhotoReviewer = httpPhotoReviewer
     val cloudMeasurements = HttpMeasurements(http.newBuilder().readTimeout(5, TimeUnit.MINUTES).build(), json, account) { settings.settings.first().cloudBaseUrl }
 
     /** 照片合规检查的选择入口：点「下一步」时先过这一道。 */
     val photoReviews = PhotoReviewRouter(
         settings = settings,
-        cloud = HttpPhotoReviewer(cloudApi) { settings.settings.first().cloudBaseUrl },
+        cloud = httpPhotoReviewer,
         demo = DemoPhotoReviewer(),
     )
 

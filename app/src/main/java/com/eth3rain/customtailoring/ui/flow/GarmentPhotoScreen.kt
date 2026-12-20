@@ -51,12 +51,10 @@ import com.eth3rain.customtailoring.ui.components.LocalSnackbarHostState
 import com.eth3rain.customtailoring.ui.components.Mascot
 import com.eth3rain.customtailoring.ui.components.MascotPose
 import com.eth3rain.customtailoring.ui.components.PhotoGrid
-import com.eth3rain.customtailoring.ui.components.actionLabel
-import com.eth3rain.customtailoring.ui.components.fixAction
 
 /**
  * 制版、试穿的第一步：上传要照着做的衣服照片（至少 1 张、最多 [MAX_GARMENT_PHOTOS] 张）。
- * 点「下一步」后按需检查照片，再继续：能从体型直接开始就进对话，否则去选一个体型。
+ * 联网模式导入后自动审核，全部通过才能点「下一步」：能从体型直接开始就进对话，否则去选一个体型。
  * [sourceId] 是从哪条记录接着去试穿（量体或制版），从头开始时为空。
  */
 @Composable
@@ -127,7 +125,7 @@ fun GarmentPhotoScreen(
                     Text("上传衣服照片", style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        "先传要${if (module == FlowModule.PATTERN) "制版" else "试穿"}的衣服照片，至少 1 张、最多 $MAX_GARMENT_PHOTOS 张。当前仅收集参考图，暂不检测衣服。固定样例不随图片变化。",
+                        "先传要${if (module == FlowModule.PATTERN) "制版" else "试穿"}的衣服照片，至少 1 张、最多 $MAX_GARMENT_PHOTOS 张。${if (onDemoReady != null) "固定演示仅在本机使用照片。" else "联网模式下选图后自动审核。"}固定样例不随图片变化。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -148,7 +146,7 @@ fun GarmentPhotoScreen(
             )
             Spacer(Modifier.height(16.dp))
 
-            val canAdd = !state.importing && !state.reviewing && state.photoPaths.size < MAX_GARMENT_PHOTOS
+            val canAdd = !state.locked && state.photoPaths.size < MAX_GARMENT_PHOTOS
             if (state.photoPaths.isEmpty()) {
                 Button(
                     onClick = ::takePhoto,
@@ -172,7 +170,7 @@ fun GarmentPhotoScreen(
             } else {
                 Text("已选 ${state.photoPaths.size} 张", style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(10.dp))
-                PhotoGrid(state.photoPaths, onRemove = vm::removePhoto, problems = state.photoProblems)
+                PhotoGrid(state.photoPaths, onRemove = if (state.locked) null else vm::removePhoto, problems = state.photoProblems)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = ::takePhoto, enabled = canAdd, modifier = Modifier.weight(1f)) {
@@ -212,18 +210,21 @@ fun GarmentPhotoScreen(
                 state.reviewing -> Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text("正在准备下一步…", style = MaterialTheme.typography.bodyMedium)
+                    Text(GARMENT_PROGRESS, style = MaterialTheme.typography.bodyMedium)
                 }
 
                 reviewError != null -> ErrorNotice(
                     text = reviewError,
-                    actionLabel = state.reviewErrorAction?.let(::actionLabel),
-                    onAction = { fixAction(state.reviewErrorAction, onOpenSettings) },
+                    actionLabel = "重试",
+                    onAction = vm::retryReview,
                 )
 
                 problemCount > 0 -> ErrorNotice(
                     text = "有 $problemCount 张照片不符合要求，暂时不能进入下一步。请按照片下的提示替换或移除。",
                 )
+            }
+            if (state.reviewErrorAction != null) {
+                OutlinedButton(onClick = onOpenSettings) { Text("设置量体服务地址") }
             }
             Spacer(Modifier.height(12.dp))
             Button(

@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,8 @@ import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -79,6 +82,7 @@ import com.eth3rain.customtailoring.ui.components.CHAT_AVATAR
 import com.eth3rain.customtailoring.ui.components.ChatBubble
 import com.eth3rain.customtailoring.ui.components.ChatHeader
 import com.eth3rain.customtailoring.ui.components.ChatInputBar
+import com.eth3rain.customtailoring.ui.components.PhotoGrid
 import com.eth3rain.customtailoring.ui.components.ChatRoundKey
 import com.eth3rain.customtailoring.ui.components.ChatSuggestionChip
 import com.eth3rain.customtailoring.ui.components.Doodles
@@ -121,6 +125,39 @@ fun FlowScreen(
     val demoChat = recordId == null
     val vm: FlowViewModel = appViewModel(key = if (demoChat) "demo/${demoEntry.name}" else "flow/$recordId") { FlowViewModel(it, recordId, demoEntry) }
     val state by vm.state.collectAsStateWithLifecycle()
+    state.attachment?.let { batch ->
+        AlertDialog(
+            onDismissRequest = vm::dismissAttachment,
+            title = { Text(when {
+                batch.importing -> "正在处理照片…"
+                batch.reviewing -> GARMENT_PROGRESS
+                batch.error != null -> "照片导入失败"
+                batch.photoProblems.isNotEmpty() -> "请移除未通过审核的照片"
+                batch.reviewError != null -> "服装审核未完成"
+                else -> "发送剩余照片？"
+            }) },
+            text = {
+                if (batch.locked) CircularProgressIndicator()
+                else Column(Modifier.verticalScroll(rememberScrollState())) {
+                    (batch.error ?: batch.reviewError)?.let { Text(it) }
+                    PhotoGrid(batch.photoPaths, onRemove = vm::removeAttachment, problems = batch.photoProblems)
+                    if (batch.reviewErrorAction != null) {
+                        TextButton(onClick = onOpenSettings) { Text("设置量体服务地址") }
+                    }
+                }
+            },
+            confirmButton = {
+                if (!batch.locked && batch.photoPaths.isNotEmpty() && batch.photoProblems.isEmpty()) {
+                    TextButton(onClick = vm::retryAttachment) {
+                        Text(if (batch.reviewError != null) "重试" else "发送")
+                    }
+                }
+            },
+            dismissButton = {
+                if (!batch.locked) TextButton(onClick = vm::dismissAttachment) { Text("取消") }
+            },
+        )
+    }
     // 大模型的头像和名字（设置里的「模型头像与名字」）
     val identityVm: ModelIdentityViewModel = appViewModel(key = "modelIdentity") { ModelIdentityViewModel(it) }
     val identity by identityVm.settings.collectAsStateWithLifecycle()
