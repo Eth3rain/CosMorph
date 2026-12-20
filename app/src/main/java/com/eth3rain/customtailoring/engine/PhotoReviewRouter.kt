@@ -30,6 +30,8 @@ class PhotoReviewRouter(
     companion object {
         /** 只看设置来决定用哪个实现，不含读盘。 */
         internal fun choose(current: AppSettings, cloud: PhotoReviewer, demo: PhotoReviewer): Resolved = when {
+            current.useHumanet && current.cloudConfigured -> Resolved.Ready(cloud)
+            current.useHumanet -> Resolved.Unavailable("请填写量体服务地址", EngineAction.CONFIGURE_CLOUD)
             current.flowBackend == FlowBackend.FIXED -> Resolved.DemoFallback(demo)
             current.cloudConfigured -> Resolved.Ready(cloud)
             current.demoMode -> Resolved.DemoFallback(demo)

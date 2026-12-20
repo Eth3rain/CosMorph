@@ -47,8 +47,9 @@ class HttpAccountApi(
         })
 
     override suspend fun logout(session: CloudSession) = withContext(Dispatchers.IO) {
+        val issuer = session.issuerBaseUrl ?: return@withContext
         val request = Request.Builder()
-            .url(Urls.join(baseUrl(), "v1/account/logout"))
+            .url(Urls.join(issuer, "v1/account/logout"))
             .header("Authorization", "Bearer ${session.token}")
             .post(ByteArray(0).toRequestBody(null))
             .build()
@@ -59,8 +60,9 @@ class HttpAccountApi(
 
     private suspend fun session(path: String, payload: JsonObject): CloudSession =
         withContext(Dispatchers.IO) {
+            val issuer = Urls.apiBase(baseUrl())
             val request = Request.Builder()
-                .url(Urls.join(baseUrl(), "v1/$path"))
+                .url(Urls.join(issuer, "v1/$path"))
                 .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(request).execute().use { response ->
@@ -68,6 +70,7 @@ class HttpAccountApi(
                 if (!response.isSuccessful) throw AccountException(errorOf(response.code, text))
                 runCatching { json.decodeFromString(CloudSession.serializer(), text) }
                     .getOrElse { throw IOException("服务器返回的内容无法识别") }
+                    .copy(issuerBaseUrl = issuer)
             }
         }
 

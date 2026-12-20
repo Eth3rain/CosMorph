@@ -4,6 +4,12 @@ import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.domain.TailoringRecord
 import com.eth3rain.customtailoring.domain.UserProfile
 import com.eth3rain.customtailoring.domain.startModule
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +26,7 @@ import java.util.UUID
 class RecordRepository(
     recordsDir: File,
     private val json: Json,
+    private val account: AccountRepository? = null,
 ) {
     private val dir = recordsDir.apply { mkdirs() }
 
@@ -31,13 +38,19 @@ class RecordRepository(
     private val _records = MutableStateFlow<List<TailoringRecord>>(emptyList())
 
     /** 按更新时间倒序。 */
-    val records: StateFlow<List<TailoringRecord>> = _records.asStateFlow()
+    private fun TailoringRecord.visibleTo(owner: String?) = humanetOwner == null || humanetOwner == owner
+
+    val records: StateFlow<List<TailoringRecord>> = if (account == null) _records.asStateFlow() else
+        combine(_records, account.state) { all, current ->
+            all.filter { it.visibleTo(current.recordOwner) }
+        }.stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, emptyList())
 
     private var loaded = false
 
     private val serializer = TailoringRecord.serializer()
 
     suspend fun ensureLoaded() {
+        account?.ensureLoaded()
         mutex.withLock {
             if (!loaded) {
                 _records.value = dir.listFiles { f -> f.isFile && f.extension == "json" }
@@ -53,12 +66,12 @@ class RecordRepository(
 
     suspend fun get(id: String): TailoringRecord? {
         ensureLoaded()
-        return _records.value.firstOrNull { it.id == id }
+        return _records.value.firstOrNull { it.id == id && it.visibleTo(account?.state?.value?.recordOwner) }
     }
 
     suspend fun latest(): TailoringRecord? {
         ensureLoaded()
-        return _records.value.firstOrNull()
+        return _records.value.firstOrNull { it.visibleTo(account?.state?.value?.recordOwner) }
     }
 
     /**
@@ -86,7 +99,9 @@ class RecordRepository(
     }
 
     suspend fun save(record: TailoringRecord): TailoringRecord {
-        val stamped = record.copy(updatedAt = System.currentTimeMillis())
+        val owner = if (record.measurements?.fromHumanet == true) record.humanetOwner ?: account?.state?.value?.recordOwner
+            else record.humanetOwner
+        val stamped = record.copy(updatedAt = System.currentTimeMillis(), humanetOwner = owner)
         mutex.withLock {
             writeLocked(stamped)
             _records.value = (_records.value.filterNot { it.id == stamped.id } + stamped)
@@ -102,11 +117,10 @@ class RecordRepository(
     /** 删除记录及其引用的图片文件（量体照片、参考图、勾勒图）。别的记录还在用的不删。 */
     suspend fun delete(id: String) {
         mutex.withLock {
-            val target = _records.value.firstOrNull { it.id == id }
-            if (target != null) {
-                val stillUsed = _records.value.filter { it.id != id }.flatMap(::imagePaths).toSet()
-                imagePaths(target).filter { it !in stillUsed }.forEach(::deletePrivateFile)
-            }
+            val target = _records.value.firstOrNull { it.id == id && it.visibleTo(account?.state?.value?.recordOwner) }
+            if (target == null) return
+            val stillUsed = _records.value.filter { it.id != id }.flatMap(::imagePaths).toSet()
+            imagePaths(target).filter { it !in stillUsed }.forEach(::deletePrivateFile)
             dir.resolve("$id.json").delete()
             _records.value = _records.value.filterNot { it.id == id }
         }

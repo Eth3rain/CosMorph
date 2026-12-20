@@ -54,19 +54,22 @@ import com.eth3rain.customtailoring.render3d.BodyProfile
 import com.eth3rain.customtailoring.render3d.BodyProfiles
 import com.eth3rain.customtailoring.render3d.GarmentShape
 import com.eth3rain.customtailoring.render3d.GarmentShapes
+import com.eth3rain.customtailoring.render3d.SomaScene
+import com.eth3rain.customtailoring.render3d.SomaSize
+import com.eth3rain.customtailoring.render3d.SomaStyle
 import com.eth3rain.customtailoring.render3d.TryOnScene
 import com.eth3rain.customtailoring.render3d.ViewPreset
 import kotlin.math.min
 
 /** 试穿卡里的模型：人体、穿在外面的衣服，以及这件衣服的尺寸（制版数据不合常理、算不出来时是 null）。 */
-private data class TryOnFigure(val body: BodyProfile, val garment: GarmentShape?, val measures: GarmentMeasures?)
+private data class TryOnFigure(val body: BodyProfile, val garment: GarmentShape?, val measures: GarmentMeasures?, val soma: SomaSize?)
 
 /** 按制版数据摆出试穿的模型。制版数据不合常理时画不出衣服，就只放人体。 */
 private fun tryOnFigure(pattern: FlowPattern, body: BodyMeasurements, sex: Sex): TryOnFigure {
     val profile = BodyProfiles.from(body, sex)
     val measures = runCatching { GarmentMeasures(pattern, body, sex) }.getOrNull()
     val garment = measures?.let { runCatching { GarmentShapes.from(profile, it) }.getOrNull() }
-    return TryOnFigure(profile, garment, measures)
+    return TryOnFigure(profile, garment, measures, if (body.fromHumanet) SomaSize.from(body, sex) else null)
 }
 
 /**
@@ -84,7 +87,7 @@ internal fun TryOnCard(pattern: FlowPattern, body: BodyMeasurements, context: Ca
     val sex = context.profile.sex.takeIf { it != Sex.UNSPECIFIED } ?: Sex.MALE
     val figure = remember(pattern, body, sex) { tryOnFigure(pattern, body, sex) }
     var zoomed by remember { mutableStateOf(false) }
-    val tunable = tunable(pattern, context)
+    val tunable = if (body.fromHumanet) null else tunable(pattern, context)
 
     DataCard(padding = 8.dp) {
         Text("三维试穿", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp))
@@ -114,7 +117,9 @@ internal fun TryOnCard(pattern: FlowPattern, body: BodyMeasurements, context: Ca
             DesignAdjustments(pattern, measures = figure.measures, onTune = tunable)
             Spacer(Modifier.height(8.dp))
             Text(
-                if (tunable != null) {
+                if (body.fromHumanet) {
+                    "固定西装规格，使用本次量体的 SOMA 人体。拖动可旋转，双指可缩放。"
+                } else if (tunable != null) {
                     "点上面的数字可以用滚轮调；直接说也行，比如「${pattern.exampleEdit()}」「换个颜色」，模型会跟着更新。"
                 } else {
                     "想改哪里直接说，比如「${pattern.exampleEdit()}」「换个颜色」，模型会跟着更新。"
@@ -139,6 +144,11 @@ private fun TryOnView(
     viewDistance: Float,
     modifier: Modifier = Modifier,
 ) {
+    if (figure.soma != null) {
+        val style = remember(figure) { SomaStyle.from(requireNotNull(figure.measures)) }
+        SomaScene(figure.soma, style, preset = preset, viewNonce = viewNonce, viewDistance = viewDistance, modifier = modifier)
+        return
+    }
     TryOnScene(
         body = figure.body,
         garment = figure.garment,

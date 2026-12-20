@@ -1,11 +1,14 @@
 package com.eth3rain.customtailoring.domain
 
+enum class PhotoView { FRONT, SIDE }
+
 /** 一张照片的检查结论。 */
 data class PhotoVerdict(
     val path: String,
     val accepted: Boolean,
     /** 不通过的原因，给用户看的；通过时为空。 */
     val reason: String? = null,
+    val view: PhotoView? = null,
 )
 
 /**
@@ -14,10 +17,21 @@ data class PhotoVerdict(
  */
 data class PhotoReview(val verdicts: List<PhotoVerdict>) {
 
+    val hasBothViews: Boolean get() = PhotoView.entries.all { view ->
+        verdicts.any { it.accepted && it.view == view }
+    }
     val passed: Boolean get() = verdicts.isNotEmpty() && verdicts.all { it.accepted }
 
     val failures: List<PhotoVerdict>
         get() = verdicts.filterNot { it.accepted }.map { it.copy(reason = it.reason?.takeIf(String::isNotBlank) ?: DEFAULT_REASON) }
+
+    /** 已识别正侧面时，把用于量体的正面照、侧面照放在对话附件的前两位。 */
+    fun pathsForMeasurement(): List<String> {
+        val paths = verdicts.map { it.path }
+        val front = verdicts.firstOrNull { it.accepted && it.view == PhotoView.FRONT }?.path ?: return paths
+        val side = verdicts.firstOrNull { it.accepted && it.view == PhotoView.SIDE }?.path ?: return paths
+        return listOf(front, side) + paths.filterNot { it == front || it == side }
+    }
 
     companion object {
         const val DEFAULT_REASON = "不符合拍摄要求"

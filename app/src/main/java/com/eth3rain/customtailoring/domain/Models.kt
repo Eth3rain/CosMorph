@@ -29,6 +29,7 @@ data class BodyMeasurements(
     val values: Map<MeasureId, Double> = emptyMap(),
     /** 每个项目的置信度 0~1，模型未给出时为空。 */
     val confidence: Map<MeasureId, Double> = emptyMap(),
+    val fromHumanet: Boolean = false,
 ) {
     operator fun get(id: MeasureId): Double? = values[id]
 
@@ -198,6 +199,8 @@ data class TailoringRecord(
     val module: FlowModule? = null,
     /** 制版记录用的体型、试穿记录用的版型来自哪条记录。数据是拷过来的，只用来显示来源。 */
     val sourceId: String? = null,
+    val humanetOwner: String? = null,
+    val reviewedForHumanet: Boolean = false,
     /** 对话里有演示实现给出的量体或制版数据（没接量体服务时应用自己演示了流程）。导出的文件里要标明，免得被当成真实的结果。 */
     val demoData: Boolean = false,
 ) {

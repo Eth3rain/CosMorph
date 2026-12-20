@@ -160,6 +160,7 @@ fun TailoringRecord.startModule(
         createdAt = now,
         module = module,
         sourceId = this.id,
+        humanetOwner = humanetOwner,
         hints = profile.toHints(),
         measurements = measurements,
         // 记录上的制版结果也写一份，详情页照常能看

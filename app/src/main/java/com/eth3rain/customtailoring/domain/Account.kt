@@ -10,12 +10,14 @@ data class CloudSession(
     val email: String,
     val token: String,
     val createdAt: Long,
+    val issuerBaseUrl: String? = null,
 )
 
 /** 当前账户。没有会话时是本地账户。 */
 data class AccountState(
     val session: CloudSession? = null,
 ) {
+    val recordOwner: String? get() = session?.issuerBaseUrl?.let { "$it#${session.accountId}" }
     val isCloud: Boolean get() = session != null
 
     val label: String get() = if (isCloud) "云端账户" else "本地账户"
@@ -24,7 +26,7 @@ data class AccountState(
 /** 账户操作失败，message 是给用户看的原因。 */
 class AccountException(message: String) : Exception(message)
 
-/** 云端账户接口。后端还没有给出文档，请求和响应格式见 README「账户接口」。 */
+/** 云端账户接口。请求和响应格式见 README「账户接口」。 */
 interface CloudAccountApi {
 
     suspend fun register(nickname: String, email: String, password: String): CloudSession

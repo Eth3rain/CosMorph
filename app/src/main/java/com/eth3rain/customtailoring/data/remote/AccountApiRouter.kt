@@ -19,7 +19,7 @@ class AccountApiRouter(
     /** 这一次请求会不会走演示实现。 */
     suspend fun usesDemo(): Boolean {
         val current = settings.settings.first()
-        return !current.cloudConfigured && current.demoMode
+        return !current.cloudConfigured && current.demoMode && !current.useHumanet
     }
 
     override suspend fun register(nickname: String, email: String, password: String): CloudSession =
@@ -29,14 +29,17 @@ class AccountApiRouter(
 
     override suspend fun logout(session: CloudSession) {
         // 退出登录只在服务端清理会话：地址没配好也不该把人困在云端账户里
-        runCatching { pick().logout(session) }
+        runCatching {
+            val target = if (session.issuerBaseUrl != null) cloud else pick()
+            target.logout(session)
+        }
     }
 
     private suspend fun pick(): CloudAccountApi {
         val current = settings.settings.first()
         return when {
             current.cloudConfigured -> cloud
-            current.demoMode -> demo
+            current.demoMode && !current.useHumanet -> demo
             else -> throw AccountException("还没有填写服务地址，暂时无法使用云端账户")
         }
     }

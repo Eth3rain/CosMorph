@@ -446,6 +446,7 @@ private fun MainTabsScreen(
     // 加号菜单：点了哪个入口、这个模块有没有没聊完的对话。有的话先问是接着聊还是重新开始
     val plusVm: PlusMenuViewModel = appViewModel { PlusMenuViewModel(it) }
     val records by plusVm.records.collectAsStateWithLifecycle()
+    val flowSettings by plusVm.settings.collectAsStateWithLifecycle(initialValue = com.eth3rain.customtailoring.data.local.AppSettings())
     var demoEnabled by rememberSaveable { mutableStateOf(false) }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     // 记下正在问的是哪个模块；用户选完或者取消后清掉
@@ -463,7 +464,7 @@ private fun MainTabsScreen(
     }
 
     fun pick(module: FlowModule) {
-        if (demoEnabled) {
+        if (demoEnabled && !flowSettings.useHumanet) {
             menuOpen = false
             onOpenDetail(Routes.demo(module))
             return
@@ -546,7 +547,8 @@ private fun MainTabsScreen(
             visible = menuOpen,
             onDismiss = { menuOpen = false },
             onPick = { pick(it.flow) },
-            demoEnabled = demoEnabled,
+            demoEnabled = demoEnabled && !flowSettings.useHumanet,
+            humanet = flowSettings.useHumanet,
             onDemoChange = { demoEnabled = it },
         )
         if (askedModule != null && pending != null) {

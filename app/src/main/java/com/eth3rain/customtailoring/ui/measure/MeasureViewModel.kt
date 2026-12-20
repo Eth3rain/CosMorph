@@ -1,6 +1,7 @@
 package com.eth3rain.customtailoring.ui.measure
 
 import android.net.Uri
+import kotlinx.coroutines.flow.first
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eth3rain.customtailoring.data.local.PhotoStore
@@ -182,10 +183,24 @@ class MeasureViewModel(
 
     private suspend fun review(reviewer: PhotoReviewer, onPassed: (String) -> Unit) {
         try {
-            val result = reviewer.review(_state.value.photoPaths)
+            val submittedPaths = _state.value.photoPaths
+            val humanet = container.settings.settings.first().useHumanet
+            if (humanet) {
+                container.account.ensureLoaded()
+                if (container.account.state.value.recordOwner == null) throw PhotoReviewException("请先登录量体服务")
+            }
+            val result = reviewer.review(submittedPaths)
+            if (_state.value.photoPaths != submittedPaths) {
+                _state.update { it.copy(reviewing = false) }
+                return
+            }
+            if (result.passed && humanet &&
+                !result.hasBothViews
+            ) throw PhotoReviewException("请重新选择同一人的正面和侧面全身照，各一张")
             if (result.passed) {
                 // 对话页要靠记录 id 找到照片，所以先把记录存下来
-                persistDraft()
+                _state.update { it.copy(photoPaths = result.pathsForMeasurement()) }
+                persistDraft(reviewed = humanet)
                 val recordId = _state.value.recordId ?: return
                 _state.update { it.copy(reviewing = false) }
                 onPassed(recordId)
@@ -209,10 +224,14 @@ class MeasureViewModel(
     }
 
     /** 照片存进记录，中途退出也不丢。 */
-    private suspend fun persistDraft() {
+    private suspend fun persistDraft(reviewed: Boolean = false) {
         val current = _state.value
         val base = current.recordId?.let { container.records.get(it) } ?: container.records.create()
-        val saved = container.records.save(base.copy(photoPaths = current.photoPaths))
+        val owner = if (container.settings.settings.first().useHumanet) {
+            container.account.ensureLoaded()
+            container.account.state.value.recordOwner
+        } else null
+        val saved = container.records.save(base.copy(photoPaths = current.photoPaths, reviewedForHumanet = reviewed, humanetOwner = base.humanetOwner ?: owner))
         _state.update { it.copy(recordId = saved.id) }
     }
 }

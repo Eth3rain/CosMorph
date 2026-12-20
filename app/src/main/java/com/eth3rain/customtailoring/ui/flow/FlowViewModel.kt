@@ -217,6 +217,9 @@ class FlowViewModel(
         if (text.isEmpty() || _state.value.busy || fixedChat?.finished(_state.value.toFlowState()) == true) return
         val current = _state.value
         // 量体、制版已经做完，用户又说「下一步」：页面直接告诉他去哪，不问模型
+        if (current.measurements?.fromHumanet == true && current.followUp != null &&
+            current.module?.isFinished(current.toFlowState()) == true && FlowRules.isAdvanceRequest(text)
+        ) return goToNextModule()
         val notice = current.module?.noticeWhenDone(text, current.toFlowState())
         if (notice != null) {
             _state.update {
@@ -236,7 +239,7 @@ class FlowViewModel(
     fun goToNextModule() {
         if (recordId == null) return
         val current = _state.value
-        val next = current.module?.next ?: return
+        val next = current.followUp ?: return
         if (current.busy || current.startingNext) return
         _state.update { it.copy(startingNext = true) }
         viewModelScope.launch {
@@ -438,6 +441,7 @@ class FlowViewModel(
             module = before.module,
             sourceName = before.sourceName,
             sourceGarment = before.sourceGarment,
+            recordId = recordId,
         )
         var block: FlowBlock? = null
 
@@ -558,3 +562,6 @@ class FlowViewModel(
         const val MAX_SUGGESTIONS = 4
     }
 }
+
+internal val FlowUiState.followUp: FlowModule?
+    get() = if (module == FlowModule.MEASURE && measurements?.fromHumanet == true) FlowModule.PATTERN else module?.next

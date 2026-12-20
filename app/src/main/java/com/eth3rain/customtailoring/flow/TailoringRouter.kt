@@ -16,6 +16,7 @@ class TailoringRouter(
     private val cloud: TailoringGateway,
     private val demo: TailoringGateway,
     private val fixed: TailoringGateway,
+    private val humanet: TailoringGateway,
 ) {
     sealed interface Resolved {
         data class Ready(val gateway: TailoringGateway) : Resolved
@@ -26,7 +27,7 @@ class TailoringRouter(
         data class Unavailable(val reason: String, val action: EngineAction) : Resolved
     }
 
-    suspend fun resolve(): Resolved = choose(settings.settings.first(), cloud, demo, fixed)
+    suspend fun resolve(): Resolved = choose(settings.settings.first(), cloud, demo, fixed, humanet)
 
     companion object {
         /** 只看设置来决定用哪个实现，不含读盘。 */
@@ -35,7 +36,10 @@ class TailoringRouter(
             cloud: TailoringGateway,
             demo: TailoringGateway,
             fixed: TailoringGateway,
+            humanet: TailoringGateway? = null,
         ): Resolved = when {
+            current.useHumanet && current.cloudConfigured && humanet != null -> Resolved.Ready(humanet)
+            current.useHumanet -> Resolved.Unavailable("请填写量体服务地址", EngineAction.CONFIGURE_CLOUD)
             current.flowBackend == FlowBackend.FIXED -> Resolved.Ready(fixed)
             current.cloudConfigured -> Resolved.Ready(cloud)
             current.demoMode -> Resolved.DemoFallback(demo)

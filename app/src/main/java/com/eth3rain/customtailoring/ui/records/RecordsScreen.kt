@@ -27,6 +27,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.eth3rain.customtailoring.di.AppContainer
+import com.eth3rain.customtailoring.data.remote.CloudMeasurement
+import com.eth3rain.customtailoring.domain.FlowCard
+import com.eth3rain.customtailoring.domain.FlowMessage
+import com.eth3rain.customtailoring.domain.FlowProfile
+import com.eth3rain.customtailoring.domain.FlowRole
+import com.eth3rain.customtailoring.domain.FlowStage
+import com.eth3rain.customtailoring.domain.FlowState
 import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.domain.TailoringRecord
 import com.eth3rain.customtailoring.ui.appViewModel
@@ -42,11 +49,27 @@ import kotlinx.coroutines.launch
 
 class RecordsViewModel(container: AppContainer) : ViewModel() {
     private val repository = container.records
+    val settings = container.settings.settings
+    val cloudMeasurements = container.cloudMeasurements
 
     val records = repository.records
 
     init {
         viewModelScope.launch { repository.ensureLoaded() }
+    }
+
+    fun restore(detail: CloudMeasurement, onOpen: (String) -> Unit) {
+        viewModelScope.launch {
+            val body = detail.body
+            val profile = FlowProfile(detail.sex, body.heightCm, body.weightKg, confirmed = true)
+            val message = FlowMessage(1L, FlowRole.ASSISTANT, "已从云端恢复本次量体。", card = FlowCard(measurements = body))
+            val record = TailoringRecord(
+                id = java.util.UUID.randomUUID().toString(), createdAt = System.currentTimeMillis(),
+                module = FlowModule.MEASURE, name = "云端体型", measurements = body, hints = profile.toHints(),
+                flow = FlowState(FlowStage.MEASURE, profile, body, messages = listOf(message)),
+            )
+            onOpen(repository.save(record).id)
+        }
     }
 
     fun delete(id: String) {
@@ -69,6 +92,8 @@ fun RecordsScreen(
     onCreate: () -> Unit,
 ) {
     val vm: RecordsViewModel = appViewModel { RecordsViewModel(it) }
+    val settings by vm.settings.collectAsStateWithLifecycle(initialValue = com.eth3rain.customtailoring.data.local.AppSettings())
+    var showCloud by remember { mutableStateOf(false) }
     val records by vm.records.collectAsStateWithLifecycle()
     // 选中的那一类；全部时为空
     var filter by rememberSaveable { mutableStateOf<FlowModule?>(null) }
@@ -85,6 +110,9 @@ fun RecordsScreen(
                     .background(MaterialTheme.colorScheme.surfaceContainerLow),
             ) {
                 BackTopBar(title = "我的记录", onBack = onBack)
+                if (settings.useHumanet) {
+                    TextButton(onClick = { showCloud = true }) { Text("云端量体记录") }
+                }
                 RecordTabs(selected = filter, onSelect = { filter = it })
             }
 
@@ -144,6 +172,11 @@ fun RecordsScreen(
             }
         }
     }
+
+    if (showCloud) CloudMeasurementsDialog(vm.cloudMeasurements, onRestore = {
+        showCloud = false
+        vm.restore(it, onOpen)
+    }, onDismiss = { showCloud = false })
 
     pendingDelete?.let { record ->
         AlertDialog(

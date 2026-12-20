@@ -65,6 +65,8 @@ import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.Sex
 import com.eth3rain.customtailoring.domain.UserProfile
 import com.eth3rain.customtailoring.export.ExportFormat
+import com.eth3rain.customtailoring.render3d.SomaScene
+import com.eth3rain.customtailoring.render3d.SomaSize
 import com.eth3rain.customtailoring.render3d.BodyProfiles
 import com.eth3rain.customtailoring.render3d.BodyScene
 import com.eth3rain.customtailoring.render3d.ViewPreset
@@ -145,7 +147,10 @@ internal fun FlowCardView(
             CollapsedCard("量体数据已更新，最新结果在下方")
         }
         if (pattern != null) {
-            PatternCard(pattern, body, context, showWays = patternActions)
+            PatternCard(pattern, body, context, showWays = patternActions && body?.fromHumanet != true)
+            if (body?.fromHumanet == true) pattern.artifacts?.let {
+                TryOnRenders(pattern, it, title = "固定样衣效果")
+            }
         } else if (patternCard && collapsed && card.pattern != null) {
             CollapsedCard("制版数据已更新，最新结果在下方")
         }
@@ -367,6 +372,7 @@ private fun WheelField(wheel: WheelNumber, picked: Int, onPick: (Int) -> Unit, m
 @Composable
 private fun MeasureCard(measurements: BodyMeasurements, context: CardContext) {
     val sex = context.profile.sex.takeIf { it != Sex.UNSPECIFIED } ?: Sex.MALE
+    val soma = remember(measurements, sex) { if (measurements.fromHumanet) SomaSize.from(measurements, sex) else null }
     val body = remember(measurements, sex) { BodyProfiles.from(measurements, sex) }
     val labels = remember(body, measurements) { measurementMarks(body, measurements) }
     var zoomed by remember { mutableStateOf(false) }
@@ -378,7 +384,7 @@ private fun MeasureCard(measurements: BodyMeasurements, context: CardContext) {
         ) {
             Text("量体结果", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             Text(
-                if (context.measureEditable) "点一项，用滚轮微调" else "想调整哪一项，在对话里直接说",
+                if (measurements.fromHumanet) "Humanet 真实量体" else if (context.measureEditable) "点一项，用滚轮微调" else "想调整哪一项，在对话里直接说",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -393,7 +399,9 @@ private fun MeasureCard(measurements: BodyMeasurements, context: CardContext) {
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
             // 卡片里不切换视角，所以不重新对相机（viewNonce 一直是 0）
-            BodyScene(
+            if (soma != null) SomaScene(soma, showMarks = true, labels = measurementMarks(soma, measurements),
+                viewDistance = CARD_VIEW_DISTANCE, modifier = Modifier.fillMaxSize())
+            else BodyScene(
                 body,
                 labels,
                 preset = ViewPreset.FRONT,
@@ -417,6 +425,7 @@ private fun MeasureCard(measurements: BodyMeasurements, context: CardContext) {
             MeasureRow(
                 id,
                 value,
+                precise = measurements.fromHumanet,
                 modifier = Modifier.padding(start = 8.dp),
                 onClick = if (context.measureEditable) {
                     { context.onTune(WheelNumber.measurement(id, value)) }
@@ -451,7 +460,7 @@ internal fun RotateHint(modifier: Modifier = Modifier) {
  * [onClick] 给了时这一行能点（点开滚轮调）：数值后面带一个小箭头，行也高一些，好点。
  */
 @Composable
-private fun MeasureRow(id: MeasureId, value: Double, modifier: Modifier = Modifier, height: Dp = 36.dp, onClick: (() -> Unit)? = null) {
+private fun MeasureRow(id: MeasureId, value: Double, precise: Boolean = false, modifier: Modifier = Modifier, height: Dp = 36.dp, onClick: (() -> Unit)? = null) {
     Row(
         modifier
             .fillMaxWidth()
@@ -467,7 +476,7 @@ private fun MeasureRow(id: MeasureId, value: Double, modifier: Modifier = Modifi
     ) {
         Text(id.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Text(
-            Formats.value(value, id.unit),
+            Formats.value(value, id.unit, if (precise) 2 else 1),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
             maxLines = 1,
@@ -488,11 +497,13 @@ private fun MeasureRow(id: MeasureId, value: Double, modifier: Modifier = Modifi
  * 数据行一直留着：三维区域的高度才是固定的，人体和标注不会被放大到出界。
  */
 @Composable
-private fun BodyDialog(
+internal fun BodyDialog(
     measurements: BodyMeasurements,
     sex: Sex,
+    onRestore: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
+    val soma = remember(measurements, sex) { if (measurements.fromHumanet) SomaSize.from(measurements, sex) else null }
     val body = remember(measurements, sex) { BodyProfiles.from(measurements, sex) }
     val labels = remember(body, measurements) { measurementMarks(body, measurements) }
     var preset by remember { mutableStateOf(ViewPreset.FRONT) }
@@ -513,6 +524,9 @@ private fun BodyDialog(
             ) {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("三维人体", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    if (onRestore != null) androidx.compose.material3.TextButton(onClick = onRestore) {
+                        Text("恢复为本地体型")
+                    }
                     IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, contentDescription = "关闭") }
                 }
                 Box(
@@ -520,7 +534,9 @@ private fun BodyDialog(
                         .weight(1.3f)
                         .fillMaxWidth(),
                 ) {
-                    BodyScene(
+                    if (soma != null) SomaScene(soma, showMarks = true, labels = measurementMarks(soma, measurements),
+                        preset = preset, viewNonce = viewNonce, viewDistance = FULL_VIEW_DISTANCE, modifier = Modifier.fillMaxSize())
+                    else BodyScene(
                         body,
                         labels,
                         preset,
@@ -552,7 +568,7 @@ private fun BodyDialog(
                     contentPadding = PaddingValues(start = 20.dp, end = 12.dp, bottom = 12.dp),
                 ) {
                     items(rows, key = { it.name }) { id ->
-                        MeasureRow(id, measurements[id] ?: 0.0, height = 42.dp)
+                        MeasureRow(id, measurements[id] ?: 0.0, precise = measurements.fromHumanet, height = 42.dp)
                     }
                 }
             }

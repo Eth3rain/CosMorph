@@ -2,6 +2,8 @@ package com.eth3rain.customtailoring.di
 
 import android.app.Application
 import android.content.Context
+import com.eth3rain.customtailoring.data.remote.HttpMeasurements
+import com.eth3rain.customtailoring.flow.HumanetGateway
 import com.eth3rain.customtailoring.agent.AgentRouter
 import com.eth3rain.customtailoring.agent.DemoAgentGateway
 import com.eth3rain.customtailoring.agent.OpenAiAgentGateway
@@ -49,7 +51,6 @@ class AppContainer(app: Application) {
 
     val settings = SettingsRepository(app)
 
-    val records = RecordRepository(File(app.filesDir, "records"), json)
 
     val photos = PhotoStore(app, File(app.filesDir, "photos"))
 
@@ -76,6 +77,8 @@ class AppContainer(app: Application) {
     /** 账户：默认是本地账户，注册云端账户后保存登录状态。 */
     val account = AccountRepository(File(app.filesDir, "account.json"), json, accountApi) { accountApi.usesDemo() }
 
+    val records = RecordRepository(File(app.filesDir, "records"), json, account)
+
     /** 社区数据。后端接口给出之前只有本机实现；只有云端账户能发帖、关注、点赞、评论。 */
     val community = LocalCommunityRepository(
         communityFile = File(communityDir, "community.json"),
@@ -88,6 +91,7 @@ class AppContainer(app: Application) {
     val connectionTester = ConnectionTester(http)
 
     private val cloudApi = CloudApi(http, json)
+    val cloudMeasurements = HttpMeasurements(http.newBuilder().readTimeout(5, TimeUnit.MINUTES).build(), json, account) { settings.settings.first().cloudBaseUrl }
 
     /** 照片合规检查的选择入口：点「下一步」时先过这一道。 */
     val photoReviews = PhotoReviewRouter(
@@ -104,6 +108,13 @@ class AppContainer(app: Application) {
         settings = settings,
         cloud = OpenAiTailoringGateway(http, json, settings),
         demo = DemoTailoringGateway(),
+        humanet = HumanetGateway({ measurement -> backendSample.demo { measurement } }) { paths, profile, recordId ->
+            val record = recordId?.let { records.get(it) }
+            check(record?.reviewedForHumanet == true && record.photoPaths == paths) {
+                "请重新选择正面和侧面照片，完成真实照片审核"
+            }
+            cloudMeasurements.measure(paths, profile, recordId)
+        },
         fixed = FixedFlowGateway(sample = { backendSample.get() }),
     )
 

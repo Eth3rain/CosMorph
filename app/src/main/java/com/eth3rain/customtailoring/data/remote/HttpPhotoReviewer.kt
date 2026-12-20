@@ -4,6 +4,7 @@ import com.eth3rain.customtailoring.domain.PhotoReview
 import com.eth3rain.customtailoring.domain.PhotoReviewException
 import com.eth3rain.customtailoring.domain.PhotoReviewer
 import com.eth3rain.customtailoring.domain.PhotoVerdict
+import com.eth3rain.customtailoring.domain.PhotoView
 import com.eth3rain.customtailoring.util.Urls
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -22,6 +23,7 @@ import java.io.IOException
  *
  * results 里每一项对应一张照片：index 是照片的序号（从 0 开始），accepted 是不是合格的全身人体照，
  * reason 是不通过的原因，写成给用户看的中文。没有返回结论的照片按不通过处理。
+ * view 可选，取 front 或 side，用来把量体所用的正面照和侧面照放在对话附件的前两位。
  */
 class HttpPhotoReviewer(
     private val api: CloudApi,
@@ -43,7 +45,7 @@ class HttpPhotoReviewer(
                     .build(),
             )
         } catch (e: IOException) {
-            throw PhotoReviewException("照片检查服务没有响应，请稍后重试")
+            throw PhotoReviewException("照片检查失败：${e.message}")
         }
         return try {
             parsePhotoReview(paths, text, api.json)
@@ -58,6 +60,7 @@ private data class CloudReviewItem(
     val index: Int? = null,
     val accepted: Boolean? = null,
     val reason: String? = null,
+    val view: String? = null,
 )
 
 @Serializable
@@ -68,7 +71,12 @@ internal fun parsePhotoReview(paths: List<String>, text: String, json: Json): Ph
     val response = json.decodeFromString(CloudReviewResponse.serializer(), text)
     val verdicts = response.results.mapIndexedNotNull { position, item ->
         val path = paths.getOrNull(item.index ?: position) ?: return@mapIndexedNotNull null
-        PhotoVerdict(path = path, accepted = item.accepted == true, reason = item.reason)
+        val view = when (item.view.takeIf { item.index != null }) {
+            "front" -> PhotoView.FRONT
+            "side" -> PhotoView.SIDE
+            else -> null
+        }
+        PhotoVerdict(path = path, accepted = item.accepted == true, reason = item.reason, view = view)
     }
     return PhotoReview.of(paths, verdicts)
 }

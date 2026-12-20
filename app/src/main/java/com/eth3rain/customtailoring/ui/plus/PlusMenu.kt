@@ -88,6 +88,7 @@ fun onlyCandidate(records: List<TailoringRecord>, module: FlowModule): Tailoring
  * （见 [unfinishedConversation]）；不接着聊就调 [start]。
  */
 class PlusMenuViewModel(private val container: AppContainer) : ViewModel() {
+    val settings = container.settings.settings
     val records: StateFlow<List<TailoringRecord>> = container.records.records
 
     /** 要打开的页面，交给标签页去导航。 */
@@ -137,6 +138,7 @@ fun PlusMenu(
     onDismiss: () -> Unit,
     onPick: (PlusModule) -> Unit,
     demoEnabled: Boolean,
+    humanet: Boolean = false,
     onDemoChange: (Boolean) -> Unit,
 ) {
     // 两处都用全名调用，免得外面套着 Column / Row 时被解析成它们专用的重载
@@ -179,20 +181,21 @@ fun PlusMenu(
                         Modifier.fillMaxWidth()
                             .clip(MaterialTheme.shapes.large)
                             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .toggleable(value = demoEnabled, role = Role.Switch, onValueChange = onDemoChange)
+                            .toggleable(enabled = !humanet, value = demoEnabled, role = Role.Switch, onValueChange = onDemoChange)
                             .padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("固定演示", style = MaterialTheme.typography.titleMedium)
+                            Text(if (humanet) "Humanet 真实量体" else "固定演示", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                if (demoEnabled) "使用固定样例对话，无需上传照片" else "开启后，三个板块均使用演示数据",
+                                if (humanet) "如需固定演示，请先在设置关闭真实量体" else if (demoEnabled) "使用固定样例对话，无需上传照片" else "开启后，三个板块均使用演示数据",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Switch(
+                            enabled = !humanet,
                             checked = demoEnabled,
                             onCheckedChange = onDemoChange,
                             modifier = Modifier.clearAndSetSemantics {},

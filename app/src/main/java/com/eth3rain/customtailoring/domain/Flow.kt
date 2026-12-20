@@ -283,6 +283,7 @@ class FlowRequest(
      * 只拿着体型进来（制版，或者试穿）时为假。
      */
     val sourceGarment: Boolean = false,
+    val recordId: String? = null,
 ) {
     companion object {
         /** 进入对话时的第一句话：用户已经选好照片并通过检查。它不算「下一步」。 */

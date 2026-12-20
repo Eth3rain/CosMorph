@@ -39,6 +39,7 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = false,
     /** 没有填写服务地址时是否回落到演示实现。 */
+    val useHumanet: Boolean = false,
     val demoMode: Boolean = true,
     val cloudBaseUrl: String = "",
     val agentBaseUrl: String = "",
@@ -84,6 +85,7 @@ class SettingsRepository(context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val HUMANET = booleanPreferencesKey("use_humanet")
         val DEMO_MODE = booleanPreferencesKey("demo_mode")
         val CLOUD_BASE_URL = stringPreferencesKey("cloud_base_url")
         val AGENT_BASE_URL = stringPreferencesKey("agent_base_url")
@@ -104,6 +106,7 @@ class SettingsRepository(context: Context) {
             val next = transform(prefs.toSettings())
             prefs[Keys.THEME_MODE] = next.themeMode.name
             prefs[Keys.DYNAMIC_COLOR] = next.dynamicColor
+            prefs[Keys.HUMANET] = next.useHumanet
             prefs[Keys.DEMO_MODE] = next.demoMode
             prefs[Keys.CLOUD_BASE_URL] = next.cloudBaseUrl.trim()
             prefs[Keys.AGENT_BASE_URL] = next.agentBaseUrl.trim()
@@ -118,6 +121,7 @@ class SettingsRepository(context: Context) {
     private fun Preferences.toSettings(): AppSettings = AppSettings(
         themeMode = this[Keys.THEME_MODE].toEnumOrDefault(ThemeMode.SYSTEM),
         dynamicColor = this[Keys.DYNAMIC_COLOR] ?: false,
+        useHumanet = this[Keys.HUMANET] ?: false,
         demoMode = this[Keys.DEMO_MODE] ?: true,
         cloudBaseUrl = this[Keys.CLOUD_BASE_URL] ?: "",
         agentBaseUrl = this[Keys.AGENT_BASE_URL] ?: "",

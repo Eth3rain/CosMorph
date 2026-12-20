@@ -253,7 +253,7 @@ fun FlowScreen(
                         state.module?.takeIf { it != FlowModule.TRYON && it.isFinished(state.toFlowState()) }
                     }
                     if (finished != null) {
-                        FinishedBar(module = finished, starting = state.startingNext, onGo = vm::goToNextModule)
+                        FinishedBar(module = finished, starting = state.startingNext, demoNext = state.followUp.takeIf { state.measurements?.fromHumanet == true }, onGo = vm::goToNextModule)
                     }
 
                     // 定衣服的两种方式（发参考图、自己勾勒）出现在制版，也出现在试穿还没有衣服的时候；
@@ -475,7 +475,7 @@ private fun Conversation(
         userProfile = state.userProfile,
         profileEditable = state.stage == FlowStage.INFO,
         // 模型在回话时先不能调：数还在变，等它说完再调
-        measureEditable = state.stage == FlowStage.MEASURE && !state.busy,
+        measureEditable = state.measurements?.fromHumanet != true && state.stage == FlowStage.MEASURE && !state.busy,
         onSuggestion = onSuggestion,
         onRetry = onRetry,
         onSaveProfile = onSaveProfile,

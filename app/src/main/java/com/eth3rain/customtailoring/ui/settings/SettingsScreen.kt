@@ -165,7 +165,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     onSelect = { backend -> vm.update { it.copy(flowBackend = backend) } },
                 )
             }
-            if (settings.flowBackend == FlowBackend.FIXED) {
+            if (!settings.useHumanet && settings.flowBackend == FlowBackend.FIXED) {
                 item {
                     SettingNote(
                         "固定流程不联网，也不用填服务地址。对话里的量体数据、版型和试穿图都来自内置的后端样例" +
@@ -193,6 +193,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                 )
             }
             item { TestResult(cloudTest, Modifier.padding(horizontal = 20.dp)) }
+            item {
+                SettingSwitch(
+                    title = "Humanet 真实量体",
+                    subtitle = "优先于后端类型和演示模式。登录后使用正侧面照片量体，用 SOMA 试穿固定样衣。",
+                    checked = settings.useHumanet,
+                    onCheckedChange = { value -> vm.update { it.copy(useHumanet = value) } },
+                )
+            }
 
             item { SettingsSection("使用向导") }
             item {

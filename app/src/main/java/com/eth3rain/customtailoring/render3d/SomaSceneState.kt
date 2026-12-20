@@ -39,7 +39,7 @@ private object SomaCache {
 internal fun rememberSomaScene(size: SomaSize, style: SomaStyle?): State<SomaSceneState> {
     val assets = LocalContext.current.applicationContext.assets
     return produceState(initialValue = SomaSceneState(), size, style, assets) {
-        value = value.copy(loading = true, error = false)
+        value = SomaSceneState()
         try {
             value = SomaSceneState(withContext(Dispatchers.Default) { SomaCache.scene(assets, size, style) }, loading = false)
         } catch (e: CancellationException) {

@@ -35,7 +35,7 @@ object FlowRules {
     fun apply(state: FlowState, block: FlowBlock): FlowState {
         var next = state
         block.profile?.let { next = next.copy(profile = mergeProfile(state.profile, it)) }
-        block.measurements?.takeIf { !it.isEmpty }?.let { next = next.copy(measurements = it) }
+        block.measurements?.takeIf { !it.isEmpty && state.measurements?.fromHumanet != true }?.let { next = next.copy(measurements = it) }
         block.pattern?.let { next = next.copy(pattern = mergePattern(state.pattern, it)) }
         block.exports?.let { next = next.copy(exports = it) }
         return next
