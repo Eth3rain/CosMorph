@@ -45,7 +45,9 @@ data class MeasureUiState(
     /** 照片检查没能完成的原因，例如服务没有响应。 */
     val reviewError: String? = null,
     val reviewErrorAction: EngineAction? = null,
-)
+) {
+    val canProceed: Boolean get() = photoPaths.isNotEmpty() && !importing && !reviewing
+}
 
 /**
  * 量体的第一步，也是唯一的一步：选照片，点「下一步」交给合规检查。
@@ -54,6 +56,7 @@ data class MeasureUiState(
 class MeasureViewModel(
     private val container: AppContainer,
     private val initialRecordId: String?,
+    private val demo: Boolean = false,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(MeasureUiState(recordId = initialRecordId))
@@ -69,7 +72,12 @@ class MeasureViewModel(
     /** 只显示一次的提示，例如「这张照片已经添加过了」。 */
     val notices: Flow<String> = _notices.receiveAsFlow()
 
+    override fun onCleared() {
+        if (demo) state.value.photoPaths.forEach(container.photos::delete)
+    }
+
     init {
+        require(!demo || initialRecordId == null)
         viewModelScope.launch {
             // 从记录进来时沿用已经选好的照片
             val photos = initialRecordId?.let { container.records.get(it) }?.photoPaths.orEmpty()
@@ -158,7 +166,7 @@ class MeasureViewModel(
     /** 点「下一步」：先把照片交给合规检查，通过了才进入对话；不通过留在本页并标出有问题的照片。 */
     fun next(onPassed: (String) -> Unit) {
         val current = _state.value
-        if (current.reviewing || current.photoPaths.isEmpty()) return
+        if (demo || !current.canProceed) return
         _state.value = current.copy(
             reviewing = true,
             photoProblems = emptyMap(),
@@ -225,6 +233,7 @@ class MeasureViewModel(
 
     /** 照片存进记录，中途退出也不丢。 */
     private suspend fun persistDraft(reviewed: Boolean = false) {
+        if (demo) return
         val current = _state.value
         val base = current.recordId?.let { container.records.get(it) } ?: container.records.create()
         val owner = if (container.settings.settings.first().useHumanet) {

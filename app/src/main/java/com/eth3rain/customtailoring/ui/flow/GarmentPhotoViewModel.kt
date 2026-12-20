@@ -10,9 +10,7 @@ import com.eth3rain.customtailoring.domain.FlowModule
 import com.eth3rain.customtailoring.domain.MAX_GARMENT_PHOTOS
 import com.eth3rain.customtailoring.domain.PhotoDeduper
 import com.eth3rain.customtailoring.domain.PhotoReviewException
-import com.eth3rain.customtailoring.domain.PhotoReviewer
-import com.eth3rain.customtailoring.domain.flowPattern
-import com.eth3rain.customtailoring.engine.PhotoReviewRouter
+import com.eth3rain.customtailoring.domain.GarmentPhotoReviewer
 import com.eth3rain.customtailoring.ui.plus.onlyCandidate
 import com.eth3rain.customtailoring.util.FileHashes
 import kotlinx.coroutines.CancellationException
@@ -44,7 +42,9 @@ data class GarmentPhotoUiState(
     /** 照片检查没能完成的原因，例如服务没有响应。 */
     val reviewError: String? = null,
     val reviewErrorAction: EngineAction? = null,
-)
+) {
+    val canProceed: Boolean get() = photoPaths.isNotEmpty() && !importing && !reviewing
+}
 
 /** 检查通过之后去哪儿：直接进对话，或者先去选一个体型。 */
 sealed interface GarmentStart {
@@ -55,7 +55,7 @@ sealed interface GarmentStart {
 
 /**
  * 制版、试穿的第一步：传要照着做的衣服照片（至少 1 张、最多 [MAX_GARMENT_PHOTOS] 张），
- * 点「下一步」先交给合规检查，通过之后才开对话：能从体型直接开始就直接开，否则先进选体型页。
+ * 点「下一步」按需检查照片后开对话：能从体型直接开始就直接开，否则先进选体型页。
  * 从量体、制版接着去试穿时，带着来源记录进来，检查通过后用它开出试穿对话。
  */
 class GarmentPhotoViewModel(
@@ -63,6 +63,7 @@ class GarmentPhotoViewModel(
     private val module: FlowModule,
     private val sourceId: String?,
     private val keepGarment: Boolean,
+    private val demo: Boolean = false,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(GarmentPhotoUiState())
@@ -76,22 +77,9 @@ class GarmentPhotoViewModel(
     private val _step = Channel<GarmentStart>(Channel.BUFFERED)
     val step: Flow<GarmentStart> = _step.receiveAsFlow()
 
-    /** 从来源记录带过来的参考图：文件还属于来源记录，移除时不能删掉。 */
-    private var borrowed: Set<String> = emptySet()
-
-    init {
-        viewModelScope.launch {
-            // 从制版接着去试穿、而且版型上有参考图时，先把它们带过来，用户可以删掉或补拍
-            if (sourceId == null || !keepGarment) return@launch
-            val source = container.records.get(sourceId) ?: return@launch
-            val photos = source.flowPattern()?.spec?.referencePhotoPaths.orEmpty()
-                .filterNot { PhotoStore.isSketch(it) }
-                .take(MAX_GARMENT_PHOTOS)
-            if (photos.isNotEmpty()) {
-                borrowed = photos.toSet()
-                _state.update { it.copy(photoPaths = (photos + it.photoPaths).distinct()) }
-            }
-        }
+    // 每个新模块都从空列表开始。沿用版型时也不能用上一次的图片代替本次上传。
+    override fun onCleared() {
+        if (demo) state.value.photoPaths.forEach(container.photos::delete)
     }
 
     /** 从系统相机拍照用的临时文件。 */
@@ -155,14 +143,15 @@ class GarmentPhotoViewModel(
     }
 
     fun removePhoto(path: String) {
+        if (state.value.reviewing) return
         _state.update { it.copy(photoPaths = it.photoPaths - path, photoProblems = it.photoProblems - path) }
-        if (path !in borrowed) container.photos.delete(path)
+        container.photos.delete(path)
     }
 
-    /** 点「下一步」：先检查照片是不是合格的衣服照，通过了才往下走。 */
+    /** 图片必传，检测服务接入后才执行远程检查。 */
     fun next() {
         val current = _state.value
-        if (current.reviewing || current.importing || current.photoPaths.isEmpty()) return
+        if (demo || !current.canProceed) return
         val photos = current.photoPaths
         _state.value = current.copy(
             reviewing = true,
@@ -172,25 +161,14 @@ class GarmentPhotoViewModel(
             error = null,
         )
         viewModelScope.launch {
-            when (val resolved = container.photoReviews.resolve()) {
-                is PhotoReviewRouter.Resolved.Unavailable -> _state.update {
-                    it.copy(
-                        reviewing = false,
-                        reviewError = "${resolved.reason}，暂时不能检查照片",
-                        reviewErrorAction = resolved.action,
-                    )
-                }
-
-                is PhotoReviewRouter.Resolved.Ready -> review(resolved.reviewer, photos)
-                is PhotoReviewRouter.Resolved.DemoFallback -> review(resolved.reviewer, photos)
-            }
+            review(container.garmentReviewer, photos)
         }
     }
 
-    private suspend fun review(reviewer: PhotoReviewer, photos: List<String>) {
+    private suspend fun review(reviewer: GarmentPhotoReviewer?, photos: List<String>) {
         try {
-            val result = reviewer.reviewGarment(photos)
-            if (result.passed) {
+            val result = reviewer?.reviewGarment(photos)
+            if (result == null || result.passed) {
                 start(photos)
             } else {
                 _state.update {

@@ -1,5 +1,6 @@
 package com.eth3rain.customtailoring.data.remote
 
+import com.eth3rain.customtailoring.domain.GarmentPhotoReviewer
 import com.eth3rain.customtailoring.domain.PhotoReview
 import com.eth3rain.customtailoring.domain.PhotoReviewException
 import com.eth3rain.customtailoring.domain.PhotoReviewer
@@ -30,7 +31,7 @@ import java.io.IOException
 class HttpPhotoReviewer(
     private val api: CloudApi,
     private val baseUrl: suspend () -> String,
-) : PhotoReviewer {
+) : PhotoReviewer, GarmentPhotoReviewer {
 
     override suspend fun review(paths: List<String>): PhotoReview = request(paths, garment = false)
 

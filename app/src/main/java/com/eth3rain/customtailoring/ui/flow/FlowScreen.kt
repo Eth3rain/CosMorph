@@ -247,7 +247,7 @@ fun FlowScreen(
                         if (finished && next != null) {
                             FinishedBar(demoEntry, starting = false, demoNext = next) { onDemoNext(next) }
                         }
-                        DemoChatActions(state, finished, next == null, vm::send, vm::startDemo, onBack)
+                        DemoChatActions(state, finished, next == null, vm::send, { onDemoNext(demoEntry) }, onBack)
                         return@Column
                     }
 

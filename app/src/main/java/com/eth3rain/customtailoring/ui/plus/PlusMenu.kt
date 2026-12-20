@@ -186,7 +186,7 @@ fun PlusMenu(
                         Column(Modifier.weight(1f)) {
                             Text(if (humanet) "Humanet 真实量体" else "固定演示", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                if (humanet) "如需固定演示，请先在设置关闭真实量体" else if (demoEnabled) "使用固定样例对话，无需上传照片" else "开启后，三个板块均使用演示数据",
+                                if (humanet) "如需固定演示，请先在设置关闭真实量体" else if (demoEnabled) "每个板块需选图，结果使用固定样例" else "开启后，三个板块均使用演示数据",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -203,7 +203,7 @@ fun PlusMenu(
                         module = PlusModule.MEASURE,
                         colour = MaterialTheme.colorScheme.primary,
                         // 量体是主角：占满一行，带一句说明
-                        note = if (demoEnabled) "确认示例资料，查看三维人体" else "上传全身照，AI 量出你的身体数据",
+                        note = if (demoEnabled) "上传全身照，查看示例三维人体" else "上传全身照，AI 量出你的身体数据",
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { onPick(PlusModule.MEASURE) },
                     )

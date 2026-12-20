@@ -55,7 +55,10 @@ class AppContainer(app: Application) {
 
     val photos = PhotoStore(app, File(app.filesDir, "photos"))
 
-    /** 传好、还没开成对话的衣服照片：从上传页去选体型页时暂存，开出对话时取走。 */
+    // 后端支持 kind=garment 后在这里注入 HttpPhotoReviewer。未接入时只要求成功导入图片。
+    val garmentReviewer: com.eth3rain.customtailoring.domain.GarmentPhotoReviewer? = null
+
+    /** 从上传页去选体型页时暂存，开出对话时取走。 */
     val garmentDraft = GarmentPhotoDraft()
 
     /** 个人资料。 */

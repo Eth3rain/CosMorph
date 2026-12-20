@@ -102,7 +102,14 @@ class RecordRepositoryTest {
         assertEquals(FlowModule.MEASURE, body.module)
 
         val saved = repository.save(body.copy(flow = FlowState(stage = FlowStage.MEASURE, profile = profile, measurements = measured)))
-        val started = repository.startModule(FlowModule.PATTERN, saved.id, UserProfile())!!
+        assertNull(repository.startModule(FlowModule.PATTERN, saved.id, UserProfile()))
+        assertNull(repository.startModule(FlowModule.TRYON, saved.id, UserProfile()))
+        val started = repository.startModule(FlowModule.PATTERN, saved.id, UserProfile(), garmentPhotos = listOf("coat.jpg"))!!
+        assertEquals(listOf("coat.jpg"), started.garmentPhotoPaths)
+        assertNull(repository.startModule(FlowModule.TRYON, started.id, UserProfile(), keepGarment = true))
+        val fitting = repository.startModule(FlowModule.TRYON, started.id, UserProfile(),
+            keepGarment = true, garmentPhotos = listOf("new.jpg"))!!
+        assertEquals(listOf("new.jpg"), fitting.garmentPhotoPaths)
 
         assertEquals(FlowModule.PATTERN, started.module)
         assertEquals(saved.id, started.sourceId)
@@ -121,10 +128,10 @@ class RecordRepositoryTest {
         val (repository, _) = repository()
         val photosOnly = repository.save(TailoringRecord(id = "photos", createdAt = 1, module = FlowModule.MEASURE))
 
-        assertNull(repository.startModule(FlowModule.PATTERN, "photos", UserProfile()))
+        assertNull(repository.startModule(FlowModule.PATTERN, "photos", UserProfile(), garmentPhotos = listOf("coat.jpg")))
         // 体型没有版型，拿去试穿不了
-        assertNull(repository.startModule(FlowModule.TRYON, photosOnly.id, UserProfile()))
-        assertNull(repository.startModule(FlowModule.PATTERN, "deleted", UserProfile()))
+        assertNull(repository.startModule(FlowModule.TRYON, photosOnly.id, UserProfile(), garmentPhotos = listOf("coat.jpg")))
+        assertNull(repository.startModule(FlowModule.PATTERN, "deleted", UserProfile(), garmentPhotos = listOf("coat.jpg")))
     }
 
     @Test

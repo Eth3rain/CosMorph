@@ -95,6 +95,7 @@ class RecordRepository(
         keepGarment: Boolean = false,
         garmentPhotos: List<String> = emptyList(),
     ): TailoringRecord? {
+        if (garmentPhotos.isEmpty() || garmentPhotos.any { it.isBlank() }) return null
         val source = get(sourceId) ?: return null
         val started = source.startModule(module, UUID.randomUUID().toString(), System.currentTimeMillis(), userProfile, keepGarment, garmentPhotos)
         return started?.let { save(it) }

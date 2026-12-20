@@ -56,7 +56,7 @@ import com.eth3rain.customtailoring.ui.components.fixAction
 
 /**
  * 制版、试穿的第一步：上传要照着做的衣服照片（至少 1 张、最多 [MAX_GARMENT_PHOTOS] 张）。
- * 点「下一步」先把照片交给合规检查，通过之后才继续：能从体型直接开始就进对话，否则去选一个体型。
+ * 点「下一步」后按需检查照片，再继续：能从体型直接开始就进对话，否则去选一个体型。
  * [sourceId] 是从哪条记录接着去试穿（量体或制版），从头开始时为空。
  */
 @Composable
@@ -66,11 +66,12 @@ fun GarmentPhotoScreen(
     keepGarment: Boolean,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
+    onDemoReady: (() -> Unit)? = null,
     onOpenFlow: (String) -> Unit,
     onOpenPick: (FlowModule) -> Unit,
 ) {
     val vm: GarmentPhotoViewModel = appViewModel(key = "garment/${module.name}/${sourceId.orEmpty()}/$keepGarment") {
-        GarmentPhotoViewModel(it, module, sourceId, keepGarment)
+        GarmentPhotoViewModel(it, module, sourceId, keepGarment, demo = onDemoReady != null)
     }
     val state by vm.state.collectAsStateWithLifecycle()
 
@@ -126,7 +127,7 @@ fun GarmentPhotoScreen(
                     Text("上传衣服照片", style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        "先传要${if (module == FlowModule.PATTERN) "制版" else "试穿"}的衣服照片，至少 1 张、最多 $MAX_GARMENT_PHOTOS 张，检查合格后才能进入下一步",
+                        "先传要${if (module == FlowModule.PATTERN) "制版" else "试穿"}的衣服照片，至少 1 张、最多 $MAX_GARMENT_PHOTOS 张。当前仅收集参考图，暂不检测衣服。固定样例不随图片变化。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -211,7 +212,7 @@ fun GarmentPhotoScreen(
                 state.reviewing -> Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text("正在检查衣服照片是否合格…", style = MaterialTheme.typography.bodyMedium)
+                    Text("正在准备下一步…", style = MaterialTheme.typography.bodyMedium)
                 }
 
                 reviewError != null -> ErrorNotice(
@@ -226,8 +227,8 @@ fun GarmentPhotoScreen(
             }
             Spacer(Modifier.height(12.dp))
             Button(
-                onClick = vm::next,
-                enabled = state.photoPaths.isNotEmpty() && !state.importing && !state.reviewing,
+                onClick = onDemoReady ?: { vm.next() },
+                enabled = state.canProceed,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) { Text("下一步") }
         }

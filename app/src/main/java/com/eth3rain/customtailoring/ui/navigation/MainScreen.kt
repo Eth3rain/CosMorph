@@ -166,8 +166,28 @@ fun MainScreen() {
 
                 composable(Routes.DEMO) { entry ->
                     val module = FlowModule.valueOf(requireNotNull(entry.arguments?.getString("module")))
+                    var uploaded by rememberSaveable(module) { mutableStateOf(false) }
                     Page {
-                        FlowScreen(
+                        if (!uploaded && module == FlowModule.MEASURE) {
+                            MeasureScreen(
+                                recordId = null,
+                                onBack = ::back,
+                                onDone = { uploaded = true },
+                                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                                onDemoReady = { uploaded = true },
+                            )
+                        } else if (!uploaded) {
+                            GarmentPhotoScreen(
+                                module = module,
+                                sourceId = null,
+                                keepGarment = false,
+                                onBack = ::back,
+                                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                                onOpenFlow = { uploaded = true },
+                                onOpenPick = { uploaded = true },
+                                onDemoReady = { uploaded = true },
+                            )
+                        } else FlowScreen(
                             recordId = null,
                             demoEntry = module,
                             onBack = ::back,

@@ -92,8 +92,9 @@ fun MeasureScreen(
     onBack: () -> Unit,
     onDone: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onDemoReady: (() -> Unit)? = null,
 ) {
-    val vm: MeasureViewModel = appViewModel(key = "measure") { MeasureViewModel(it, recordId) }
+    val vm: MeasureViewModel = appViewModel(key = "measure") { MeasureViewModel(it, recordId, demo = onDemoReady != null) }
     val state by vm.state.collectAsStateWithLifecycle()
     val examples by vm.examples.collectAsStateWithLifecycle()
 
@@ -163,7 +164,8 @@ fun MeasureScreen(
             Text("选择照片", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(4.dp))
             Text(
-                "正面全身照必选，侧面照可选，最多 $MAX_PHOTOS 张",
+                if (onDemoReady != null) "至少选择一张全身照，演示使用固定数据，照片仅在本机使用"
+                else "请上传正面全身照，真实量体还需侧面全身照，最多 $MAX_PHOTOS 张",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -251,8 +253,8 @@ fun MeasureScreen(
             }
             Spacer(Modifier.height(12.dp))
             Button(
-                onClick = { vm.next(onDone) },
-                enabled = state.photoPaths.isNotEmpty() && !state.importing && !state.reviewing,
+                onClick = onDemoReady ?: { vm.next(onDone) },
+                enabled = state.canProceed,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) { Text("下一步") }
         }
