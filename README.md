@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="app/src/main/res/drawable-xxxhdpi/ic_launcher_art.png" alt="量体成衣应用图标" width="96">
+<img src="app/src/main/res/drawable-nodpi/ic_brand_tag.png" alt="量体成衣应用图标" width="96">
 
 # 量体成衣
 

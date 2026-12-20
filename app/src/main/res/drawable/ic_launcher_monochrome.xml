@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:drawable="@drawable/ic_launcher_mono"
-    android:inset="2.5%" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1254" android:viewportHeight="1254">
+    <group android:pivotX="627" android:pivotY="627"
+        android:scaleX="0.65" android:scaleY="0.65">
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M627,687 L400,280 L425,283 L465,232 L290,285 Q264,290 254,405 L203,1015 H295 L394,488 Q442,606 451,646 Q627,705 803,646 Q812,606 853,488 L941,1015 H1031 L980,405 Q970,290 960,285 L789,232 L829,283 L854,280 Z
+                M545,170 L470,257 L520,270 L450,270 L603,548 Z
+                M712,170 L784,257 L734,270 L804,270 L651,548 Z
+                M628,279 L604,325 L628,371 L652,325 Z
+                M435,771 Q627,850 819,771 L915,1036 Q810,1070 698,1080 L627,801 L554,1080 Q444,1070 330,1036 Z" />
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+            android:pathData="M411,655 Q627,746 842,655 V720 C842,810 411,810 411,720 Z
+                M446,696 h24 v42 h-24 Z M527,717 h24 v45 h-24 Z M615,735 h24 v35 h-24 Z M703,717 h24 v45 h-24 Z M784,696 h24 v42 h-24 Z" />
+    </group>
+</vector>
