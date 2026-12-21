@@ -235,23 +235,27 @@ fun CommunityScreen(onOpen: (String) -> Unit, onStartModule: (FlowModule) -> Uni
                         onOpen = { onOpen(Routes.post(it.id)) },
                         onOpenAuthor = { onOpen(Routes.user(it)) },
                         header = {
-                            // 探索和关注共用一个整行条目，依次展示制衣入口、轮播和登录提示。
+                            // 探索和关注共用一个整行条目，依次展示登录提示、轮播和制衣入口。
                             // 不能等有了海报再往列表前面插条目：瀑布流会把原来顶上那一条（排序药丸）留在原位，新插的条目被挤到屏幕上面看不见
                             // （演示内容升级后第一次打开就是这样：数据比界面晚到，海报要切一下板块才出来）。「分区」的板块直接从顶栏下面开始。
                             if (!feedSection.isZone) {
                                 item(key = "feed-top", span = StaggeredGridItemSpan.FullLine) {
-                                    Column {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (feedSection == FeedCategory.RECOMMEND && !canInteract) {
+                                            SignInNotice(onSignIn = { onOpen(Routes.ACCOUNT) })
+                                        }
+                                        val posters = remember(events, now) { CommunityQueries.posters(events, now) }
+                                        if (posters.isNotEmpty()) {
+                                            PosterCarousel(
+                                                posters = posters,
+                                                active = !zonesOpen,
+                                                onOpen = { onOpen(Routes.event(it.id)) },
+                                            )
+                                        }
                                         TailoringShortcuts(
                                             expanded = shortcutsExpanded,
                                             onToggle = { shortcutsExpanded = !shortcutsExpanded },
                                             onStart = onStartModule,
-                                        )
-                                        FeedTop(
-                                            events = events,
-                                            now = now,
-                                            scrolling = !zonesOpen,
-                                            signedOut = feedSection == FeedCategory.RECOMMEND && !canInteract,
-                                            onOpen = onOpen,
                                         )
                                     }
                                 }
@@ -316,28 +320,6 @@ fun CommunityScreen(onOpen: (String) -> Unit, onStartModule: (FlowModule) -> Uni
             },
             onDismiss = { showTopics = false },
         )
-    }
-}
-
-/**
- * 探索和关注最上面的那个整行条目：有配了海报的活动就是轮播，本地账户再加一条登录提示，两样都没有时是空的。
- * 海报在这里面算（不从外面传进来）：活动常常是界面画好之后才读出来的，条目自己跟着重排就行，列表的条目不用增减。
- */
-@Composable
-private fun FeedTop(
-    events: List<CommunityEvent>,
-    now: Long,
-    scrolling: Boolean,
-    signedOut: Boolean,
-    onOpen: (String) -> Unit,
-) {
-    // 配了海报的活动，按开始时间从近到远
-    val posters = remember(events, now) { CommunityQueries.posters(events, now) }
-    Column {
-        if (posters.isNotEmpty()) {
-            PosterCarousel(posters = posters, active = scrolling, onOpen = { onOpen(Routes.event(it.id)) })
-        }
-        if (signedOut) SignInNotice(onSignIn = { onOpen(Routes.ACCOUNT) })
     }
 }
 
